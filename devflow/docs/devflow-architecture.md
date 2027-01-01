@@ -1234,6 +1234,99 @@ taken, so a run again with a used or old code leaves the earlier install working
 failure removes all of it rather than leave a key no service uses. How, and what it writes where,
 is "Installing it" in `devflow/README.md`.
 
+## Trying a feature
+
+The owner tries a feature before he merges it, in a copy of it: its branch, at one commit, run with
+made up data on one of his machines. The feature "Try a feature before it is merged", #721, builds
+it card by card; its first, #724, decides where a copy runs and stores it, #725 starts it and keeps
+it running, #726 gives it an address of its own, and the cards after it show it. The routes and the table are "Trying a feature" in
+`devflow/README.md`.
+
+**Memory decides, not a rule about workers.** The owner's words were that a copy should "take turns
+only if it needs more memory", so that it still works with more machines and perhaps no worker on
+the same one. So what a copy needs is its project's memory per worker, what it would take as a
+worker, and what a machine has is Docker's memory less what is placed there, every wanted slot of
+every project, and less what it keeps free, "Keep free for other things, GB", 2 by default, since
+other containers share Docker's memory and Dev flow cannot see them. Among the machines online, the
+one with the most room takes it, also one where the project has no worker and no placement: a copy
+then runs beside everything, and no worker waits for it.
+
+**Only when no machine has room does it take a worker's turn**, and only one of its own project's:
+the place of one of its workers, an idle one's before a busy one's, since an idle one loses no work.
+Another project's worker is never borrowed from: its owner did not ask for this copy, and its cards
+would wait for a feature it is not part of. The place is lent by making that worker slot not wanted,
+so the rules already there do the rest: no job is handed to a worker of a slot not wanted, its run
+finishes through the run's own routes, and its machine removes it once that run has ended. The
+lent slot is kept rather than deleted, so its worker's state says "On hold, you are trying …" on
+Home, the Workers tab and to a card that waits for it, and so it is the same row when the copy gives
+it back. The copy's own slot, of kind `try`, is wanted only once the machine has reported the
+worker's container gone, so the two never run at once on a machine that had room for one. When the
+copy ends, the slot is wanted again as the project's placements say then, which is giving the place
+back also when they changed meanwhile; a machine removed ends its copy first.
+
+**A choice is made once.** The machine chosen stays chosen, and the commit is the one the branch was
+at as Dev flow last recorded it, which never moves, so the copy does not change under the owner. He
+is told and starts it again. One copy at a time for each user, held by a unique index, since one
+machine has no room for more; asking for another ends the first, and asking again for the one he has
+answers it. Every change to a copy takes all the user's projects first, as removing a machine does,
+so two askings at once follow one another, and none waits on a placement the other way round.
+
+**A copy is not work.** It runs nothing of an agent and decides nothing, so no pause, schedule,
+daily budget or usage limit holds it, and it counts in none: the owner asks for it while he looks at
+the feature, whatever holds the project's cards.
+
+**It runs as a trial does, and as long as he tries it.** The second card, #725, starts it. Its
+worker is built from the commit's own `.devflow/`, as a trial's, since the feature's branch may have
+changed the recipe its `start` needs, and it is handed its copy's one job and nothing else, so no
+other worker ever runs unapproved code with a key it should not have. The job is one that lasts:
+the worker starts the project as the pictures do, as `agent` in a group of its own with an
+environment built from nothing, and keeps it until it hears stop the way "Stop now" is heard, in
+the answer to a post to the run's log, so nothing new was needed to end it, and a worker that goes
+quiet is lost by the sweep every run has. Its run is of a kind of its own so that nothing that reads
+runs as work, a card's story, usage, fix rounds or a project's wait, counts it. A first start
+compiles everything, so it is waited for 30 minutes rather than the pictures' 3. A copy runs while
+its `start` does: a start that exits is a copy that stopped, whatever its code, since a copy the
+owner opens and finds dead tells him nothing.
+
+**What a copy holds, and the risk accepted.** Its code is written by agents and approved by nobody,
+so it is given nothing it could misuse: no Claude login, no key that writes, a key that only fetches
+and is root's alone, the project's values, which its `start` needs as a check does, and made up
+data. Its `login` in `project.json` is the made up account its `start` creates, shown to whoever
+tries it, so it is no secret by construction. Its build cache is a volume of its own,
+`devflow-<project>-try-cache`, kept so a second copy does not compile everything again, and never
+mounted in a worker that builds cards, since unapproved code writes to it and a card's check must
+not read what it left. Like a card's check, a copy's code reaches the internet from its container:
+the same risk a worker already takes with every card it checks, accepted for the same reason, that
+the container holds nothing worth taking, and that cutting it off would break every `start` that
+installs its packages. What it may not reach is the owner's data and the platform, which its address
+keeps apart.
+
+**A name of its own, not a port.** A copy is opened at the address of a Tailscale node beside it,
+`https://try.<the owner's tailnet>.ts.net`, never at another port of the platform's own name. A
+browser sends a host's cookies to every port of it, so a copy at `platform.test:8443` would be sent
+the owner's real session, `__Host-` cookie and all, see `Core/src/cookies.rs`, and its unapproved
+code could act as him on the platform. A name of its own has no cookie of his, and being under
+`.ts.net` it is no subdomain of the platform's either, which a cookie for a parent domain could reach.
+Dev flow keeps an address only when it is `https` and its host ends in `.ts.net`, so the page never
+shows or opens another that a machine reported. The node joins the copy's network
+namespace and nothing else, in userspace, so the copy's code has no route into the tailnet, and the
+copy publishes no port on the machine, so the node is the only way in. Its state is a volume kept on
+the machine, so its name and certificate stay: a new node for every copy would get a new name each
+time and spend Let's Encrypt's weekly certificates for it. The key is an OAuth client's secret,
+which mints a key for the node each time it joins, rather than an auth key, which runs out within 90
+days; it is answered only to a machine with a copy to start, and handed to the node in the
+environment alone.
+
+**What the tag's rule stops, and what it does not.** The node is tagged `tag:try`, and the owner's
+access rule lets his devices reach `tag:try` on 443 and lets `tag:try` reach nothing. So a copy's
+code, even one that took over the node, cannot reach his other machines, the platform, or Dev flow
+through the tailnet, and a tagged node is no user, so it holds none of his rights there. It does not
+stop anyone already on his tailnet, or on his own network beside it, from opening the copy: whoever
+can reach `tag:try` on 443 sees what the owner sees, and the made up login the copy shows, its
+`login` in `project.json`, is no secret by construction. Accepted, since a copy holds only made up
+data and closes within hours, and the tailnet is his alone; a rule narrower than
+`autogroup:member`, his own devices by name, closes it further, and is his to write.
+
 ## Setting up a project
 
 A project hands out no card until its setup has been tried, the feature "Dev flow: setup run and
@@ -2474,8 +2567,11 @@ A feature has a page of its own, as a card has. It first followed the mockup's f
 spec's round 7, then `docs/redesign/feature-page.png`; since "Find your way around" it starts with
 its way to done, how far it is from done in one look with one button for what the owner can do
 now, then its cards, decisions and screenshots beside it, and its branch, reviews and own runs
-folded under "Technical details", out of the way but never taken away. "Trying a feature is its branch and its screenshots for now": the page
-gives the command that checks the branch out and the pictures the worker took, and runs nothing. A
+folded under "Technical details", out of the way but never taken away. A feature is tried from its
+page: the card "Try it", beside the way to done and first in that column, starts a copy of it with
+made up data, see "Trying a feature", and gives its address, a secondary action that decides
+nothing and is no step of the way; the pictures the worker took stay beside it, and the command
+that checks the branch out stays under "Technical details" for whoever wants it by hand. A
 card's fix rounds and tokens are on its own page; tokens are shown, not cost, as the spec's round 7
 says.
 

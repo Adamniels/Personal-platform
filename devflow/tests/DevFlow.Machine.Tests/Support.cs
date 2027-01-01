@@ -225,6 +225,14 @@ internal sealed class FakeDocker : IDisposable
         return this;
     }
 
+    /// <summary>The container <paramref name="name"/> last started at <paramref name="at"/>, as
+    /// <c>docker container inspect --format '{{.State.StartedAt}}'</c> prints it.</summary>
+    public FakeDocker Started(string name, string at)
+    {
+        Write($"started-{name}", at + "\n");
+        return this;
+    }
+
     /// <summary>What each <c>docker run</c> read as <c>DEVFLOW_PROJECT_KEY</c> from its
     /// environment, by the container's name, in order.</summary>
     public IReadOnlyList<(string Name, string Key)> RunKeys
@@ -236,6 +244,43 @@ internal sealed class FakeDocker : IDisposable
                 ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')).Select(parts => (parts[0], parts[1]))]
                 : [];
         }
+    }
+
+    /// <summary>What each <c>docker run</c> read as <c>TS_AUTHKEY</c> from its environment, by the
+    /// container's name, in order: a Tailscale node's key.</summary>
+    public IReadOnlyList<(string Name, string Key)> NodeKeys
+    {
+        get
+        {
+            var path = Path.Combine(_folder.FullName, "run.keys");
+            return File.Exists(path)
+                ? [.. File.ReadAllLines(path).Select(line => line.Split('\t')).Select(parts => (parts[0], parts.Length > 2 ? parts[2] : ""))]
+                : [];
+        }
+    }
+
+    /// <summary>What <c>docker ps --filter label=devflow.node_for</c> lists, one <c>{{json .}}</c>
+    /// line each: the Tailscale nodes.</summary>
+    public FakeDocker Nodes(params string[] lines)
+    {
+        Write("ps-nodes.out", string.Concat(lines.Select(line => line + "\n")));
+        return this;
+    }
+
+    /// <summary><c>docker exec <paramref name="name"/> ...</c> printing <paramref name="output"/>
+    /// and exiting <paramref name="exit"/>.</summary>
+    public FakeDocker Exec(string name, string output, int exit = 0)
+    {
+        Write($"exec-{name}.out", output);
+        Write($"exec-{name}.exit", exit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return this;
+    }
+
+    /// <summary><c>docker logs ... <paramref name="name"/></c> printing <paramref name="lines"/>.</summary>
+    public FakeDocker Logs(string name, string lines)
+    {
+        Write($"logs-{name}.out", lines);
+        return this;
     }
 
     /// <summary>What the last <c>docker build</c> read from standard input.</summary>

@@ -2137,6 +2137,62 @@ def test_i_give_an_api_key_and_a_project_runs_on_it(
     assert "These projects run on it:" in removed.json()["detail"]
 
 
+TAILSCALE_KEY = "tskey-client-kE2eCNTRL-e2eOnlyNotARealSecret0123456789"
+
+
+def test_the_key_is_given_and_taken_away(
+    page: Page, invite_code: str, base_url: str, viewport: str
+):
+    register_and_log_in(page, invite_code, base_url)
+    page.goto("/devflow/projects")
+    key = page.get_by_role("article", name="Tailscale, for trying features")
+    expect(key.get_by_text("Not set", exact=True)).to_be_visible()
+    expect(key.get_by_text("gives a copy an address of its own")).to_be_visible()
+    # The list too, so the picture is of the whole page, as the one with a key.
+    expect(page.get_by_text("No project connected yet")).to_be_visible()
+    capture(page, "projects-connections-tailscale-none")
+
+    # Given on the Projects page, with the one line saying what it may do; an
+    # auth key is refused by its form.
+    key.get_by_role("button", name="Give a key").click()
+    field = key.get_by_label("OAuth client secret")
+    expect(field).to_have_attribute("type", "password")
+    expect(
+        key.get_by_text("It may only add nodes tagged tag:try to your network.")
+    ).to_be_visible()
+    field.fill("tskey-auth-kE2e-notaclient")
+    key.get_by_role("button", name="Save").click()
+    expect(
+        key.get_by_text("That is not an OAuth client's secret.", exact=False)
+    ).to_be_visible()
+    field.fill(TAILSCALE_KEY)
+    key.get_by_role("button", name="Save").click()
+    expect(key.get_by_label("OAuth client secret")).to_have_count(0)
+    status = page.request.get("/devflow/api/tailscale-key").json()
+    assert status["set"] is True
+    expect(key.get_by_text(f"given {_day(page, status['given_at'])}")).to_be_visible()
+    expect(key.get_by_text("Given", exact=True)).to_be_visible()
+    capture(page, "projects-connections-tailscale")
+
+    # Never shown again, not even in part, and still set after a reload.
+    page.reload()
+    expect(key.get_by_text("Given", exact=True)).to_be_visible()
+    key.get_by_role("button", name="Replace").click()
+    expect(key.get_by_label("OAuth client secret")).to_have_value("")
+    assert "tskey" not in page.content()
+    assert "tskey" not in json.dumps(
+        page.request.get("/devflow/api/tailscale-key").json()
+    )
+
+    # Taken away, after asking first.
+    key.get_by_role("button", name="Remove").click()
+    page.get_by_role("dialog", name="Remove the Tailscale key?").get_by_role(
+        "button", name="Remove the key"
+    ).click()
+    expect(key.get_by_text("Not set", exact=True)).to_be_visible()
+    assert page.request.get("/devflow/api/tailscale-key").json()["set"] is False
+
+
 def test_dev_flow_tells_me_when_my_claude_login_is_due(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
@@ -6340,9 +6396,11 @@ def _every_review_and_round(page: Page) -> Locator:
     return panel.get_by_role("list", name="Every review and round")
 
 
-def _look(page: Page, name: str) -> None:
+def _look(page: Page, name: str, middle: Locator | None = None) -> None:
     """The look checks every page is held to, the accessibility check, and its
-    screenshot."""
+    screenshot. A full page capture draws the fixed bottom menu where the
+    screen is, so with `middle` that element is brought to the middle of the
+    screen first: on a phone the menu then sits below it rather than over it."""
     page.evaluate("document.fonts.ready.then(() => null)")
     for check in (
         assert_headings_are_capitals,
@@ -6352,6 +6410,8 @@ def _look(page: Page, name: str) -> None:
     ):
         check(page)
     assert _axe_violations(page) == []
+    if middle is not None:
+        middle.evaluate("element => element.scrollIntoView({ block: 'center' })")
     capture(page, name)
 
 
@@ -10867,6 +10927,29 @@ def test_i_add_a_machine(
         check(page)
     capture(page, "machines")
 
+    # Each machine keeps 2 GB free for other things until it is set, and
+    # keeps what is saved.
+    keep_free = rows.filter(has_text="mac-mini").get_by_label(
+        "Keep free for other things, GB"
+    )
+    expect(keep_free).to_have_value("2")
+    keep_free.fill("4")
+    rows.filter(has_text="mac-mini").get_by_role("button", name="Save").click()
+    expect(
+        rows.filter(has_text="mac-mini").get_by_role("button", name="Save")
+    ).to_be_disabled()
+    page.reload()
+    expect(
+        rows.filter(has_text="mac-mini").get_by_label("Keep free for other things, GB")
+    ).to_have_value("4")
+    for check in (
+        assert_headings_are_capitals,
+        assert_nothing_scrolls_sideways,
+        assert_nothing_active_is_amber,
+    ):
+        check(page)
+    capture(page, "machines-keep-free")
+
     # Removed, after asking, it is gone.
     quiet.get_by_role("button", name="Remove build-box").click()
     asking = page.get_by_role("dialog", name="Remove build-box?")
@@ -11656,3 +11739,397 @@ def test_a_decision_opens_from_its_feature_and_leads_back(
     expect(answer.get_by_role("button", name="Keep the agent's choice")).to_have_count(
         0
     )
+
+
+# --- Trying a feature: the card "Try it" on its page --------------------------------------------
+
+TRY_ADDRESS = "https://try.tail1234.ts.net/"
+TRY_LOGIN = {"user": "maja@example.com", "password": "try-it-1"}
+
+
+def _tryable_feature(
+    page: Page, base_url: str, devflow_world, next_running: bool = True
+) -> str:
+    """`_landed_feature`, whose branch has 61 on it, its head's
+    .devflow/project.json staged with a start, a url and a login, and the
+    owner's Tailscale key given, so its copy can be asked for. The fake's
+    machine has no Docker memory said, so the copy takes the place of the
+    fake worker, which holds 62 unless `next_running` is false. The project's
+    id."""
+    project = _landed_feature(page, base_url, devflow_world, next_running)
+    story = page.request.get(f"/devflow/api/projects/{project}/features/60").json()
+    head = story["branch"]["commit"]
+    world = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps(
+            {
+                "version": 1,
+                "check": CHECK,
+                "start": "bash .devflow/start.sh",
+                "url": "http://localhost:5173/",
+                "login": TRY_LOGIN,
+            }
+        ).encode(),
+        branch=head,
+    )
+    devflow_world(world)
+    given = page.request.put(
+        "/devflow/api/tailscale-key",
+        data={"key": "tskey-client-k1234-e2e"},
+        headers={"Origin": base_url},
+    )
+    assert given.status == 200, given.text()
+    return project
+
+
+def _try_card(page: Page) -> Locator:
+    """The card "Try it" on a feature's page."""
+    return page.get_by_role("article", name="Try it")
+
+
+def _move_copy(page: Page, base_url: str, state: str, **fields) -> None:
+    """Moves the owner's copy to `state` through the fake, as its machine
+    and worker will."""
+    copy = page.request.get("/devflow/api/copy").json()
+    moved = page.request.post(
+        f"/devflow/api/fake/copies/{copy['id']}",
+        data={"state": state, **fields},
+        headers={"Origin": base_url},
+    )
+    assert moved.status == 204, moved.text()
+
+
+def _serve_the_copy(page: Page) -> None:
+    """Answers the copy's address in this browser, which no copy runs
+    behind in the e2e suite."""
+    page.context.route(
+        f"{TRY_ADDRESS}**",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<!doctype html><title>The copy</title><h1>The copy</h1>",
+        ),
+    )
+
+
+def test_a_feature_is_tried_and_closed(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    page.context.grant_permissions(
+        ["clipboard-read", "clipboard-write"], origin=base_url
+    )
+    project = _tryable_feature(page, base_url, devflow_world)
+    page.goto(f"/devflow/projects/{project}/features/60")
+
+    # Not tried: what it is, that building waits meanwhile, and Try it, a
+    # secondary button beside the way to done, first in that column.
+    card = _try_card(page)
+    expect(card).to_be_visible()
+    expect(card.get_by_text("Not tried", exact=True)).to_be_visible()
+    expect(
+        card.get_by_text("Open this feature as it is now, with made up data.")
+    ).to_be_visible()
+    expect(
+        card.get_by_text("Building in Personal-platform waits while you try it.")
+    ).to_be_visible()
+    assert card.evaluate("node => node.parentElement.firstElementChild === node")
+    expect(
+        page.get_by_role("list", name="The way to done").get_by_text("Try it")
+    ).to_have_count(0)
+    _look(page, "try-ready")
+
+    # Asked for: it waits for the worker whose place it takes, which builds
+    # #62, the step list says so and how long it has taken.
+    card.get_by_role("button", name="Try it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    steps = card.get_by_role("list", name="Starting the copy")
+    expect(steps.get_by_text("Finding a place")).to_be_visible()
+    expect(card.get_by_text("Waits for Show each feature to finish")).to_be_visible()
+    expect(card.get_by_text(re.compile(r"\d+ s so far"))).to_be_visible()
+    expect(
+        card.get_by_text("The first start takes a while; the next ones are faster.")
+    ).to_be_visible()
+    # Said by a toast, which is let go before the picture.
+    toast = page.get_by_text("Trying The feature's branch", exact=True)
+    expect(toast).to_be_hidden(timeout=15_000)
+    _look(page, "try-waiting")
+
+    # Through its states in the fake world, read every two seconds.
+    _move_copy(page, base_url, "building")
+    expect(card.get_by_text("Building", exact=True).first).to_be_visible(timeout=10_000)
+    expect(card.get_by_text("builds the feature's branch.")).to_be_visible()
+    _move_copy(page, base_url, "starting")
+    expect(card.get_by_text("The project starts with made up data.")).to_be_visible(
+        timeout=10_000
+    )
+    _move_copy(page, base_url, "up", address=TRY_ADDRESS)
+    link = card.get_by_role("link", name="Open The feature's branch")
+    expect(link).to_be_visible(timeout=10_000)
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    expect(link).to_have_attribute("href", TRY_ADDRESS)
+    expect(link).to_have_attribute("target", "_blank")
+    expect(card.get_by_text(TRY_ADDRESS, exact=True)).to_be_visible()
+    expect(card.get_by_text(TRY_LOGIN["user"], exact=True)).to_be_visible()
+    expect(card.get_by_text(TRY_LOGIN["password"], exact=True)).to_be_visible()
+    expect(card.get_by_text(re.compile(r"by itself at \d\d:\d\d"))).to_be_visible()
+    card.get_by_role("button", name="Copy the password").click()
+    expect(card.get_by_role("button", name="Copied the password")).to_be_visible()
+    assert page.evaluate("navigator.clipboard.readText()") == TRY_LOGIN["password"]
+    _look(page, "try-up")
+
+    # Opened by its link, in a new tab.
+    _serve_the_copy(page)
+    with page.context.expect_page() as opened:
+        link.click()
+    tab = opened.value
+    tab.wait_for_load_state()
+    assert tab.url == TRY_ADDRESS
+    expect(tab.get_by_role("heading", name="The copy")).to_be_visible()
+    tab.close()
+
+    # Running now has it as a row of its own, counted in no busy worker.
+    page.goto("/devflow/running")
+    row = page.get_by_role("article", name="You are trying The feature's branch")
+    expect(row).to_be_visible()
+    expect(row.get_by_role("link", name="Open The feature's branch")).to_have_attribute(
+        "href", TRY_ADDRESS
+    )
+    expect(row.get_by_role("button", name="Close it")).to_be_visible()
+
+    # Closed from its page.
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    card.get_by_role("button", name="Close it").click()
+    expect(card.get_by_text("Closed", exact=True)).to_be_visible()
+    expect(card.get_by_text("Closed. Nothing in it was kept.")).to_be_visible()
+    expect(card.get_by_role("button", name="Try it")).to_be_visible()
+    assert page.request.get("/devflow/api/copy").json()["state"] == "ended"
+    page.goto("/devflow/running")
+    expect(
+        page.get_by_role("article", name="You are trying The feature's branch")
+    ).to_have_count(0)
+
+
+def test_a_start_that_failed_shows_why(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world, next_running=False)
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    card.get_by_role("button", name="Try it").click()
+    # Its worker holds no run: it waits for that worker all the same.
+    expect(
+        card.get_by_text("Waits for a worker of Personal-platform to finish its card")
+    ).to_be_visible()
+
+    why = (
+        "The project's start exited with 1 before it answered at "
+        "http://localhost:5173/: npm error Missing script: dev"
+    )
+    expect(page.get_by_text("Trying The feature's branch", exact=True)).to_be_hidden(
+        timeout=15_000
+    )
+    _move_copy(page, base_url, "building")
+    _move_copy(page, base_url, "failed", problem=why)
+    expect(card.get_by_text("Failed", exact=True)).to_be_visible(timeout=10_000)
+    expect(card.get_by_text(why)).to_be_visible()
+    expect(card.get_by_role("button", name="Try again")).to_be_visible()
+    _look(page, "try-failed")
+
+    # Its place given back, the fake worker asks for work again, as a real one
+    # does, and takes #62; tried again, a new copy waits for it.
+    taken = page.request.post(
+        "/devflow/api/fake/worker/run",
+        data={"project_id": project, "keep_running": True},
+        headers={"Origin": base_url},
+    )
+    assert taken.status == 200, taken.text()
+    failed = page.request.get("/devflow/api/copy").json()["id"]
+    card.get_by_role("button", name="Try again").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    expect(card.get_by_text("Waits for Show each feature to finish")).to_be_visible()
+    again = page.request.get("/devflow/api/copy").json()
+    assert again["id"] != failed
+    assert again["state"] == "waiting"
+
+
+def _copy_up(page: Page, base_url: str, project: str, **fields) -> Locator:
+    """Asks for a copy of feature 60 from its page and takes it up through the
+    fake, once the toast of asking is gone. The card "Try it"."""
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    card.get_by_role("button", name="Try it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    expect(page.get_by_text("Trying The feature's branch", exact=True)).to_be_hidden(
+        timeout=15_000
+    )
+    _move_copy(page, base_url, "building")
+    _move_copy(page, base_url, "starting")
+    _move_copy(page, base_url, "up", address=TRY_ADDRESS, **fields)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible(
+        timeout=10_000
+    )
+    return card
+
+
+def test_a_newer_version_is_offered(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    card = _copy_up(page, base_url, project)
+    first = page.request.get("/devflow/api/copy").json()
+
+    # Two commits pushed on the feature's branch while he tries it, the newest
+    # with a .devflow/project.json a copy starts from, and the project read.
+    for message in ("Tidy the plan", "Show the plan on the phone"):
+        pushed = page.request.post(
+            "/devflow/api/fake/push",
+            data={
+                "repository": REPOSITORY,
+                "branch": FEATURE_BRANCH,
+                "message": message,
+            },
+            headers={"Origin": base_url},
+        )
+        assert pushed.status == 200, pushed.text()
+    head = pushed.json()["commit"]
+    world = page.request.get("/devflow/api/fake/world").json()
+    add_file(
+        world,
+        ".devflow/project.json",
+        json.dumps(
+            {
+                "version": 1,
+                "check": CHECK,
+                "start": "bash .devflow/start.sh",
+                "url": "http://localhost:5173/",
+                "login": TRY_LOGIN,
+            }
+        ).encode(),
+        branch=head,
+    )
+    devflow_world(world)
+    refreshed = page.request.post(
+        f"/devflow/api/projects/{project}/refresh", headers={"Origin": base_url}
+    )
+    assert refreshed.status == 204, refreshed.text()
+
+    # The card says so, and nothing happens to the copy that is up.
+    page.reload()
+    card = _try_card(page)
+    offer = card.get_by_role("region", name="A newer version")
+    expect(
+        offer.get_by_text("There is a newer version, 2 changes ahead.")
+    ).to_be_visible(timeout=10_000)
+    expect(card.get_by_role("link", name="Open The feature's branch")).to_be_visible()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    now = page.request.get("/devflow/api/copy").json()
+    assert (now["id"], now["commit"], now["state"]) == (
+        first["id"],
+        first["commit"],
+        "up",
+    )
+    _look(page, "try-newer", middle=offer)
+
+    # Started again with it: a new copy of the newest commit, on the same
+    # machine, its time starting anew.
+    offer.get_by_role("button", name="Start again with it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    again = page.request.get("/devflow/api/copy").json()
+    assert again["id"] != first["id"]
+    assert again["commit"] == head
+    assert again["machine"] == first["machine"]
+    assert again["close_at"] is None
+
+
+def test_more_time_is_given(
+    page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
+):
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    # Up an hour and fifty minutes ago, so it closes by itself in ten.
+    card = _copy_up(page, base_url, project, up_minutes_ago=110)
+
+    # From fifteen minutes before its end the card says so, in the needs you
+    # colours, and nothing under Needs you counts it.
+    expect(card.get_by_text("Closing soon", exact=True)).to_be_visible()
+    soon = card.get_by_text(re.compile(r"^It closes by itself in (10|9) min, at"))
+    expect(soon).to_be_visible()
+    expect(soon).to_contain_text(re.compile(r"at \d\d:\d\d\.$"))
+    _look(
+        page,
+        "try-closing-soon",
+        middle=card.get_by_role("button", name="Keep it two more hours"),
+    )
+    copy = page.request.get("/devflow/api/copy").json()
+    up_at = datetime.fromisoformat(copy["up_at"])
+    assert datetime.fromisoformat(copy["latest_close_at"]) == up_at + timedelta(hours=8)
+
+    # Kept two more hours: its end moves, and it no longer says it closes soon.
+    card.get_by_role("button", name="Keep it two more hours").click()
+    expect(
+        page.get_by_text("Two more hours for The feature's branch", exact=True)
+    ).to_be_visible()
+    expect(soon).to_be_hidden()
+    expect(card.get_by_text("Up", exact=True)).to_be_visible()
+    copy = page.request.get("/devflow/api/copy").json()
+    assert datetime.fromisoformat(copy["close_at"]) == up_at + timedelta(hours=4)
+
+    # Twice more, and it closes eight hours after it was up, never later: there
+    # is no more time to give.
+    for hours in (6, 8):
+        card.get_by_role("button", name="Keep it two more hours").click()
+        for _ in range(50):
+            close_at = page.request.get("/devflow/api/copy").json()["close_at"]
+            if datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours):
+                break
+            page.wait_for_timeout(200)
+        assert datetime.fromisoformat(close_at) == up_at + timedelta(hours=hours)
+    expect(card.get_by_role("button", name="Keep it two more hours")).to_have_count(0)
+    expect(card.get_by_role("button", name="Close it")).to_be_visible()
+    refused = page.request.post(
+        "/devflow/api/copy/more-time", headers={"Origin": base_url}
+    )
+    assert refused.status == 409, refused.text()
+
+
+def test_everything_works_at_phone_width(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    page.set_viewport_size(VIEWPORTS["phone"])
+    register_and_log_in(page, invite_code, base_url)
+    project = _tryable_feature(page, base_url, devflow_world)
+    page.goto(f"/devflow/projects/{project}/features/60")
+    card = _try_card(page)
+    expect(card).to_be_visible()
+    assert_nothing_scrolls_sideways(page)
+
+    card.get_by_role("button", name="Try it").click()
+    expect(card.get_by_text("Waiting for a worker", exact=True)).to_be_visible()
+    assert_nothing_scrolls_sideways(page)
+
+    _move_copy(page, base_url, "building")
+    _move_copy(page, base_url, "starting")
+    _move_copy(page, base_url, "up", address=TRY_ADDRESS)
+    link = card.get_by_role("link", name="Open The feature's branch")
+    expect(link).to_be_visible(timeout=10_000)
+    assert_nothing_scrolls_sideways(page)
+    for name in ("Copy the address", "Copy the user", "Copy the password"):
+        expect(card.get_by_role("button", name=name)).to_be_visible()
+    _serve_the_copy(page)
+    with page.context.expect_page() as opened:
+        link.click()
+    assert opened.value.url == TRY_ADDRESS
+    opened.value.close()
+
+    page.goto("/devflow/running")
+    row = page.get_by_role("article", name="You are trying The feature's branch")
+    expect(row).to_be_visible()
+    assert_nothing_scrolls_sideways(page)
+    row.get_by_role("button", name="Close it").click()
+    expect(row).to_have_count(0)

@@ -354,6 +354,32 @@ public sealed partial class FakeCodeHost : ICodeHost, ICodeHostSignIn
             : new CodeHostResult<bool>.Unavailable(RetryAt: null);
     }
 
+    /// <summary>As GitHub compares two commits for how far the head is ahead: unavailable when the
+    /// account says so, not found for a repository the world does not hold or a commit its git
+    /// repository does not; and otherwise how many commits <paramref name="head"/> has that
+    /// <paramref name="from"/> does not, <c>git rev-list --count from..head</c>.</summary>
+    public async Task<CodeHostResult<int>> Ahead(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var account = Of(userId);
+        if (account.Unavailable)
+        {
+            return new CodeHostResult<int>.Unavailable(RetryAt: null);
+        }
+
+        if (Find(account.World, repository) is null
+            || !await HasCommit(userId, repository, from, cancellationToken)
+            || !await HasCommit(userId, repository, head, cancellationToken))
+        {
+            return new CodeHostResult<int>.NotFound();
+        }
+
+        var (exit, output) = await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "rev-list", "--count", $"{from}..{head}");
+        return exit == 0 && int.TryParse(output.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+            ? new CodeHostResult<int>.Found(count)
+            : new CodeHostResult<int>.Unavailable(RetryAt: null);
+    }
+
     /// <summary>The branch's changes as the world lists them, newest first: with
     /// <paramref name="since"/> null at most the newest hundred, GitHub's one page; otherwise those
     /// after it, or all when it is not listed.</summary>

@@ -227,9 +227,9 @@ of the busy workers are the menu's, on its rows for Needs you and Running now, w
 asks to count again whenever its own numbers change, `src/nav-attention.ts`.
 
 Projects is a dashboard: Connections, then the projects. Connections is a region named
-"Connections", a wrapping row of three items, each `flex: 1 1 480px`, so on desktop GitHub and the
-Claude login share a line and the API key takes one of its own, since three to a line leave no item
-room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
+"Connections", a wrapping row of four items, each `flex: 1 1 480px`, so on desktop two share each
+line, GitHub and the Claude login, then the API key and the Tailscale key, since three to a line
+leave no item room for its one mono line, and on phone they stack at the full width. An item, `src/connection.tsx`, is an `article` named by its name, a `--surface` card
 64px high on desktop: an icon, the name over a mono line, a status label and its one action. On
 phone the status and the action take a line of their own under the name. An item that needs the
 owner takes `--accent-border`, with "Needs you" for assistive technology.
@@ -265,6 +265,16 @@ Claude Console.", with "Save", "Cancel" and, once one is set, "Remove" behind a 
 in the Claude Console and paste all of it." on the field; a removal refused while a project runs
 on the key shows its `409`'s detail, "These projects run on it: <names>", as an alert under the
 line. See "The API key".
+
+The fourth is the Tailscale key, "Tailscale, for trying features", `src/tailscale-key.tsx`, read from
+`GET /devflow/api/tailscale-key`, drawn as the API key is: not set, "gives a copy an address of its
+own" and "Not set"; set, "given <date>" and "Given". "Give a key" or "Replace" opens a password
+field labelled "OAuth client secret", its help the one line saying what the key may do, "It may only
+add nodes tagged tag:try to your network.", with "Save", "Cancel" and, once one is set, "Remove"
+behind a destructive `Dialog`, "Remove the Tailscale key?". Anything the service refuses says
+"That is not an OAuth client's secret. Make one in Tailscale whose tag is tag:try and paste all of
+it, tskey-client-…" on the field. The page never reads the key back. See "The Tailscale key" under
+"Trying a feature".
 
 Under Connections are the projects, `src/projects.tsx`, a region named by its heading,
 "Projects", with a primary "Connect a repository" on its right, the view's one primary, enabled
@@ -1012,8 +1022,17 @@ way of the owner's projects, oldest first, from `GET /devflow/api/running`, see 
 The menu's row carries the number of busy workers, "Running now 2", and none when no worker is
 busy; the list is read as the page loads and every minute for that count, and while the page
 shows, its stream, `GET /devflow/api/running/events`, keeps it current. The stream's list wins over
-a read that was under way when it came: the read is cancelled and its older answer never shown. A
-run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
+a read that was under way when it came: the read is cancelled and its older answer never shown.
+
+The owner's copy of a feature, while it has not ended, is a row of its own above the runs, from
+the list's `copy`, see "Trying a feature": an `article` "You are trying <feature>", the project's
+name under it, where it is in words, "Waiting", "Building", "Starting" or "Up", "Open <feature>"
+in a new tab once it is up at an address of the owner's Tailscale network, "Open the feature", its
+page, where the card "Try it" shows how far it has come, and "Close it", `DELETE
+/devflow/api/copy`, which reads the list again. A copy is no work: it is counted in no busy worker,
+so neither the menu's number nor "Nothing is running" counts it, and its run is no panel.
+
+A run is an `article` named by what it runs, `#51 Share a plan by link`, in the Card rule of
 `design/DESIGN.md`:
 
 - its title, the card's or the feature's number in the mono font and its title, or "Setting up"
@@ -1463,6 +1482,11 @@ secret is only ever touched as its user:
 A purpose is a short fixed name the caller chooses, such as `github.access` or `claude-login`,
 matching `^[a-z][a-z0-9.-]*$`; anything else is an `ArgumentException`. The hyphen arrived with
 `claude-login`, in `migrations/0008_claude_logins.sql`, which changes the table's check with it.
+
+`tailscale-key` is the secret of the owner's Tailscale OAuth client, sealed as `anthropic-api-key` is,
+see "Trying a feature": opened by `TailscaleKeys.ForNode` alone, for a machine with a copy to start,
+and from there given to the Tailscale node beside the copy alone, never to a worker or the copy's
+own code.
 
 A project's values are sealed the same way but kept in their own table, so they go with their
 project: `SealProjectValue(userId, projectId, name, value)` answers a `SealedValue`, the key's id,
@@ -3249,8 +3273,9 @@ worker is in one of four states, sent as names, never words:
 
 - `working` while it holds a run under way, also while its project is paused, since that run
   finishes: its `doing`, `reading`, `building`, `checking` once its check runs, `reviewing`,
-  `fixing` or `joining_changes`, the card's or the feature's `title`, the feature's for a card of
-  one, and `since`, when the run started.
+  `fixing`, `joining_changes`, or `trying` for a copy's worker, which only the Workers tab
+  shows; the card's, the feature's or the copy's feature's `title`, the feature's for a card of
+  one; and `since`, when the run started.
 - `free` when it is heard from and has no card to take; with `title`, the project's first card or
   feature that waits for the owner, in Needs you's order, which Home says "<title> waits for you".
   A card that stops waits for the owner, and its worker is free to take the next.
@@ -3259,7 +3284,9 @@ worker is in one of four states, sent as names, never words:
   to run; and, only when it has, `schedule` until the next window that is on, `budget` until the
   next midnight, `usage_limit` until Claude's limit resets, `api_cap`, `no_claude_login`,
   `claude_login_expired`, `stopped`, `unwatched`, `cannot_run` until Dev flow tries again, `setup`,
-  `checking`. A worker of its own on an old recipe or base image is `rebuild`, said either way too,
+  `checking`. A worker whose slot is lent to the owner's copy of a feature is `trying`, with `title`
+  the feature and `until` when the copy closes, null before it is up, said once its run ended, also
+  after its machine removed it, see "Trying a feature". A worker of its own on an old recipe or base image is `rebuild`, said either way too,
   since its machine is building it again. A worker its
   machine is still starting or building, never heard from yet, is `starting`.
 - `problem` when it should run and does not: `not_started` when its slot failed to start it, and
@@ -3267,7 +3294,7 @@ worker is in one of four states, sent as names, never words:
   when it last did, null when it never did.
 
 Every time is RFC 3339 in the offset of the user's time zone, which Dev flow holds. On Home a
-project's box is every wanted worker slot but the setup's and a trial's, those free or on hold for
+project's box is every wanted worker slot but the setup's, a trial's and a copy's, and every worker slot lent to a copy, those free or on hold for
 the same reason one row with its `count`, problems first, then working, on hold and free, each
 with the `path` it is acted on: Running now for a run and for everything paused, the waiting item,
 the schedules or the budget on the project's settings page, the Projects page for the Claude login,
@@ -3291,10 +3318,12 @@ memory when it changed.
 **A placement** is a project, one of its user's machines and a count, 0 to 8, in
 `worker_placements`. A project may be placed on several machines.
 
-**A slot** is the place of one worker, in `worker_slots`, `worker`, `setup` or `trial`. With a
+**A slot** is the place of one worker, in `worker_slots`, `worker`, `setup`, `trial` or `try`. With a
 recipe, a placement of N wants worker slots 1 to N on its machine. Without one, the project wants one setup
 slot and no worker slot, see "Setting up a project". While a trial of it has not ended, it also
-wants one trial slot on the machine its setup slot is wanted on, see "Trying a recipe". A slot no longer wanted is kept, `wanted`
+wants one trial slot on the machine its setup slot is wanted on, see "Trying a recipe". While a copy of
+one of its features has not ended, it wants one `try` slot on the copy's machine once its place is
+free, and a worker slot lent to the copy is not wanted, see "Trying a feature". A slot no longer wanted is kept, `wanted`
 false, until its machine reports it gone, so a card under way on it is never cut off, and the same
 row is wanted again when its number is. `WorkerSlots.Sync` brings a project's slots up to date in
 the same transaction as every change that moves what it wants: a placement, the recipe found or
@@ -3302,7 +3331,8 @@ lost in `WorkerStore.RecipeRead`, and a machine removed in `MachineStore.Remove`
 project's row first, `WorkerSlots.Lock` or the update of `recipe_version`, so two changes follow
 one another, and removing a machine takes all its user's projects first, so it never waits on a
 placement the other way round. The machine reads its slots with `sync`, and a slot not wanted is
-deleted by the first `sync` of its machine that reports no container for it, see "Machines".
+deleted by the first `sync` of its machine that reports no container for it, see "Machines", unless
+it is lent to a copy, which keeps it until the copy ends.
 
 **Memory per worker** is a project setting, `project_settings.worker_memory_gb`, 2 GB for every
 project, 1 to 16 whole GB, the setup worker's too. It is edited in the Workers card rather than on
@@ -3342,7 +3372,7 @@ user, and removing the machine or disconnecting the project removes them:
   `workers`, 0 to 8, and `placed_at`, since when it has had at least one worker, which decides the
   first placed machine.
 - `worker_slots`: `id`, `project_id`, `machine_id`, `user_id`, `kind`, `worker`, `setup` or `trial`,
-  from `0081_recipe_trials.sql`, `number`, 1 to 8 and always 1 for `setup` and `trial`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
+  from `0081_recipe_trials.sql`, or `try`, from `0098_copies.sql`, `number`, 1 to 8 and always 1 for `setup` and `trial`, and `wanted`, unique on `(project_id, machine_id, kind, number)`;
   and, from `0070_slot_state.sql` and `0071_slot_replacing.sql`, `state`, `starting`, `building`,
   `rebuilding`, `replacing`, `running`, `waiting` or `failed`, and `problem`, 1 to 500 characters, not only spaces, both null until the machine first
   reports the slot in `sync` and kept when a sync says nothing of it.
@@ -3362,7 +3392,9 @@ worker key for one of them, and the Machines page, see "The pages". Like a worke
 it shows on the machine, within the hour: the first on any machine, the second on the machine the
 platform runs on, which cannot reach its own public address. The program enrols with the code in
 it, keeps the key it is given, and shows on the tab once it has said hello. "Remove" ends the
-machine and its key.
+machine and its key. Each machine has "Keep free for other things, GB", 2 by default, 0 to 64, with
+a Save of its own: what of Docker's memory it keeps for other containers than Dev flow's, which a
+copy of a feature never takes, see "Trying a feature".
 
 **The code.** `dfe_` and the base64url of 16 random bytes from `RandomNumberGenerator`, 26
 characters, stored only as its SHA-256. It enrols one machine, once, for an hour from when it was
@@ -3421,17 +3453,18 @@ The routes, in `MachineEndpoints`:
   characters, not only spaces, or null; else `422` naming the field. It stores each reported slot's state and problem
   when the slot is the machine's, another machine's changing nothing and a slot it says nothing of
   keeping what it had, marks the machine seen now, deletes every slot of the machine that is not wanted and for which no container is
-  reported, only when `listed` is true, since a machine whose Docker could not list may still
+  reported, but one lent to a copy, which it marks free for the copy instead, see "Trying a feature", only when `listed` is true, since a machine whose Docker could not list may still
   have every container, and answers
-  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry", "trial"}]}`:
-  `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, never
-  another machine's; `project_name`, the project's name as containers are named,
+  `{"base_image", "slots": [{"id", "project_id", "project_name", "kind", "number", "wanted", "memory_gb", "recipe_version", "busy", "retry", "trial", "copy"}]}`:
+  `base_image`, `DEVFLOW_WORKER_IMAGE`; every slot left on the machine, wanted or not, a copy's
+  `try` slot among them, and never another machine's; `project_name`, the project's name as containers are named,
   `ContainerNames.Project` in `DevFlow.Protocol`, its repository's name lowercased with every
   other run of characters one hyphen, at most 40 characters, `project` if nothing is left;
   `memory_gb`, the project's memory per worker; `recipe_version`, the project's recipe as last
-  read, for a worker slot, the commit of the trial it is for, for a trial slot, null for a setup
-  slot; `trial`, for a trial slot, the trial it is for, the oldest of its project's not ended, null
-  for any other slot and for a trial slot no trial wants; `busy`, whether a worker of the slot holds a
+  read, for a worker slot, the commit of the trial it is for, for a trial slot, the copy's commit, for
+  a try slot, null for a setup slot; `trial`, for a trial slot, the trial it is for, the oldest of its
+  project's not ended, null for any other slot and for a trial slot no trial wants; `copy`, for a try
+  slot, its copy not ended, null for any other; `busy`, whether a worker of the slot holds a
   run handed out and not ended or found lost, so the program waits for it before replacing or
   removing the worker; and `retry`, true once after the owner pressed "Try again" on the slot,
   which this sync clears in the same transaction, `worker_slots.retry` from
@@ -3463,11 +3496,12 @@ The routes, in `MachineEndpoints`:
   packed, as in a test build and on the dev stack. See "The base image" under "The machine
   program". It is `MachineEndpoints.BaseContextAnswer`, from `BaseContext`.
 - `GET /devflow/api/machines`, the user's, answers
-  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "online", "last_seen_at", "update_problem", "program_current"}]`,
+  `[{"id", "name", "os", "arch", "program_version", "docker", "docker_memory_bytes", "memory_placed_gb", "keep_free_gb", "online", "last_seen_at", "update_problem", "program_current"}]`,
   by when each enrolled: `program_version` and `docker` null before its first hello,
   `docker_memory_bytes` as the last hello said it, null before the first and while Docker was not
   running; `memory_placed_gb`, the memory placed on the machine, the sum over its wanted slots,
-  setup slots included, of each one's project's memory per worker, as `sync` answers it; and
+  setup slots included, of each one's project's memory per worker, as `sync` answers it; `keep_free_gb`,
+  what it keeps free for other things, 0 to 64, 2 until set; and
   `online` when it was seen less than 60 seconds ago; `update_problem` as the last hello said it,
   null when it did not; and `program_current`, whether `program_version` is Dev flow's release,
   `DEVFLOW_RELEASE`, computed by the route rather than stored, so a release never leaves it stale,
@@ -3477,7 +3511,10 @@ The routes, in `MachineEndpoints`:
   the code is sent.
 - `DELETE /devflow/api/machines/{id}`, the user's, origin checked, removes the machine and its key,
   `204`, so the key is refused from its next request; `404` for a machine the caller does not
-  have, another user's among them.
+  have, another user's among them. A copy on it ends first, see "Trying a feature".
+- `PUT /devflow/api/machines/{id}/keep-free`, the user's, origin checked, takes `{"keep_free_gb"}`, a
+  whole number from 0 to 64, else `422` naming it, and answers it as saved; `404` for a machine the
+  caller does not have, another user's among them. It is `MachineStore.SetKeepFree`.
 
 The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
 `0075_update_problem.sql`:
@@ -3485,7 +3522,8 @@ The tables, from `migrations/0064_machines.sql`, `0069_docker_memory.sql` and
 - `machines`, guarded like every scoped table: `id`, `user_id`, `name`, `os`, `arch`,
   `program_version` and `docker`, both null until the first hello and set together,
   `docker_memory_bytes`, more than zero or null, set by each hello, `update_problem`, 1 to 500
-  characters and not only spaces, or null, also set by each hello, `first_seen_at` and
+  characters and not only spaces, or null, also set by each hello, `keep_free_gb`, 0 to 64, 2 by default, from
+  `0098_copies.sql`, `first_seen_at` and
   `last_seen_at`, with the unique `(id, user_id)` its key references.
 - `machine_keys`, guarded: `machine_id`, its primary key, `user_id`, `key_hash`, the 32 byte
   SHA-256, unique, and `created_at`, referencing `machines (id, user_id)` with `ON DELETE CASCADE`,
@@ -3678,6 +3716,35 @@ of another project with the same name placed on the same machine, is left to its
 and the slot is `failed`, "A container named devflow-fodr-1 that Dev flow started for another slot
 is in the way"; when that slot is gone from Dev flow, the next reconcile removes it and this slot
 starts after it.
+
+**The node beside a copy.** Once a `try` slot's container is listed running, the program asks Dev
+flow for its Tailscale key, see "Its address" under "Trying a feature", and starts the node beside
+it, `TailscaleNode` and `DockerWorkerHost.StartNode`:
+`docker run -d --name devflow-<project>-try-tailscale --label devflow.managed=true --label devflow.node_for=<slot id> --network container:devflow-<project>-try --restart unless-stopped --memory 256m --volume devflow-try-tailscale:/var/lib/tailscale -e TS_AUTHKEY -e TS_USERSPACE=true -e TS_HOSTNAME=try -e TS_EXTRA_ARGS=--advertise-tags=tag:try -e TS_STATE_DIR=/var/lib/tailscale -e TS_SOCKET=/tmp/tailscaled.sock -e TS_SERVE_CONFIG=/tmp/serve.json -e DEVFLOW_SERVE_CONFIG=<the serve configuration> --entrypoint /bin/sh <TailscaleNode.Image> -c '<write it to /tmp/serve.json, then exec containerboot>'`.
+The image is `tailscale/tailscale`, named by version and digest in that one constant, pulled with
+`docker pull` when it is not there; a new release is taken by changing it. The node shares the
+copy's network and nothing else: no port is published, by it or by the copy, so the node is the only
+way in, and no file of the machine's is shared, only its state's volume. In userspace it makes no
+network device, so the copy's own code gets no route into the owner's network. The serve
+configuration, given in the environment and written inside the node, serves HTTPS on 443 at the
+node's own name to the copy's `url` on the loopback the two share, `http://127.0.0.1:<its port>`, or
+`https+insecure://` for a project on `https`, and never allows funnel. The key is only in the
+`docker` process's environment, as a worker's, never in an argument, label, file or the log, and a
+failure's lines have every key in them put as `tskey-…`. The node has `devflow.node_for` and no
+`devflow.slot`, so it is never taken for a worker; the program lists the nodes with
+`docker ps --all --filter label=devflow.node_for`, while a copy is about, asks each running one
+`docker exec <node> tailscale --socket=/tmp/tailscaled.sock status --json` until it has a name,
+reads `docker logs --tail 12` of one that failed, and removes it with `docker rm -f`, before its
+copy's container whenever that is removed, and whenever its copy is not wanted or its container does
+not run. A node joins the copy's network as that is when the node starts, and the copy's container
+started again has a new one, which Docker does within a reconcile for a copy whose process exits,
+and after the machine or Docker starts again. So the program also reads both containers'
+`docker container inspect --format {{.State.StartedAt}}` at every reconcile, and removes and starts
+again a node whose copy's container started after it did: the copy's container starting again
+starts the node again too. The state's volume,
+`devflow-try-tailscale`, one for the machine, is never removed: it keeps the node's name and its
+certificate from one copy to the next, since Let's Encrypt limits the certificates of one name each
+week and a new node for every copy could run out of them.
 
 **The worker's address**, its `DEVFLOW_URL`, is the program's own Dev flow address from
 `machine.json`, with a loopback host, `127.0.0.1`, `localhost` or `::1`, replaced by
@@ -3918,8 +3985,8 @@ bash devflow/tests/image/base-image.test.sh
   cannot `COPY` or `ADD`, and Dev flow refuses one that does: the project's own packages are
   installed by its check, in each card's working copy.
 - `.devflow/project.json`, how a card is checked and the project started:
-  `{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"], "pictures": "<folder>"}`,
-  every field there but `check_paths` and `pictures`, which may be left out, and no other. Its schema is
+  `{"version": 1, "check": "<command>", "start": "<command or empty>", "url": "<http://localhost… or empty>", "check_paths": ["<path prefix>"], "pictures": "<folder>", "login": {"user": "<user>", "password": "<password>"}}`,
+  every field there but `check_paths`, `pictures` and `login`, which may be left out, and no other. Its schema is
   `contracts/devflow/project.schema.json`, and `ProjectFile` in `src/DevFlow/Setup/` reads it by
   the same rules; it is Dev flow's own, never sent to the worker. Dev flow reads it when it hands
   out a job, which carries its `check`, `start`, `url` and `pictures`; how `start` and `url` are
@@ -3937,6 +4004,11 @@ bash devflow/tests/image/base-image.test.sh
   With it, a card's pictures come from the worker's own check and the project is not started for
   them, see "From the project's own tests" under "Screenshots". The setup run writes it only when
   the project's check already saves pictures at both sizes.
+  `login` is the made up account the project's `start` creates when `DEVFLOW=1`, which a copy of a
+  feature is tried with, see "Trying a feature": an object of `user` and `password` and nothing
+  else, each text of 1 to 200 characters, `ProjectFile.MostLogin`; absent is none, and `version`
+  stays 1. It is shown to whoever tries the copy, so it is no secret, and must never be one: never
+  a real account, never a password used anywhere else.
 
 **What a check may rely on**, besides a clean clone of the commit it checks run as `agent` with
 the project's values, `HOME`, `PATH`, `LANG` and `CI=true`, see step 7 of "A build job" under "The
@@ -4445,6 +4517,277 @@ taking another. The fake tends the setup after a trial's end, as after a setup's
 `TheTrialIsInTheSetupsText` in `tests/DevFlow.Tests/Setup/SetupTrialTests.cs`, and
 `test_setup_shows_its_trial` in `e2e/tests/test_devflow.py`.
 
+## Trying a feature
+
+A copy of a feature is its branch, at one commit, run with made up data on one of the owner's
+machines, so he tries it before he merges it. This part decides where a copy runs, builds and
+starts it, gives it an address of its own and keeps it running until it is closed; the feature's
+page shows it with the card "Try it", see "A feature's page", and Running now with a row of its
+own, see "Running now". Why memory
+decides, and why a worker's place is lent only when it must be, is "Trying a feature" in
+`docs/devflow-architecture.md`. The code is `src/DevFlow/Copies/`.
+
+**What can be tried.** A feature with a branch that has something on it, the commit its watch last
+recorded differing from the one it was made at, that is neither merged nor closed; and whose commit
+has a `.devflow/project.json` with a `start` and a `url`, read from the code host at that commit,
+since the copy is started by the project's own `start` and opened at its `url`. The copy is of that
+commit, the one the branch was at as Dev flow last recorded it when it was asked for, and it never
+moves.
+
+**Its place.** What a copy needs is its project's memory per worker. What a machine has is
+Docker's memory, `docker_memory_bytes`, less what is placed there, the memory of every wanted slot of
+every project, as `memory_placed_gb` counts it, and less what it keeps free, `keep_free_gb`, a GB
+being 2^30 bytes as on the Machines page. Among the user's machines online, seen in the last 60
+seconds:
+
+- first any with room for it, the one with the most room, also one with no worker and no placement
+  of the project: the copy runs there beside everything, and its slot is wanted at once;
+- else one where the project has a wanted worker slot, an idle worker's before a busy one's, then by
+  the Machines page's order and the highest number: that place is lent to the copy;
+- else none, and the asking is refused saying what is missing: "No machine is online", or "No
+  machine online has N GB free for a copy of <project>, its memory per worker, and none runs a
+  worker of <project> to lend its place". A worker of another project is never borrowed from.
+
+The machine chosen stays chosen.
+
+**A lent place.** The worker slot lent is not wanted while the copy has not ended, so `WorkerSlots.Sync`
+does not want it back, its worker is handed no more work, finishes the run it holds, and its
+machine removes it, as for any slot not wanted. The slot is kept, not deleted by `sync`, so its
+worker's state says so and the slot is the same row when it is given back. Once its machine's
+`sync` reports no container for it, the copy's place is free, `place_free_at`, and its own slot is
+wanted. While it is lent, that worker is `on_hold` with `reason` `trying`, `title` the feature and
+`until` when the copy closes, on Home, the project's Workers tab, "On hold", "You are trying
+<feature>"; and when every worker of the project heard from lately is lent, its cards wait with
+"On hold: you are trying <feature>", on the board and in Running now's Next up.
+
+**Its slot** is of kind `try`, number 1, on the copy's machine, wanted while the copy has not ended
+and its place is free, see "Where a project's workers run". `sync` answers it with `copy`, the
+copy, and `recipe_version`, its commit, and the machine program builds its worker from the recipe at
+that commit as it builds a trial's, `devflow/<project>:try-<first 12 of the commit>`, an image of
+that copy alone removed with its worker, and starts it as `devflow-<project>-try`, with no port, and
+with `devflow-<project>-try-cache` mounted at the agent's `DEVFLOW_CACHE_DIR`,
+`/home/agent/.cache/devflow`: the project's build cache for its copies, a Docker volume kept from one
+copy to the next, which the program never removes and never gives a worker that builds cards, since
+code nobody has approved writes to it. The base image makes that folder the agent's, so a new volume
+mounted there is the agent's too. Taking the slot's key moves the copy to `building`. An image that
+does not build, its recipe's failure, is reported at
+`POST /devflow/api/machine/copies/{id}/build-failed`, `{"output"}`, as a trial's is, and ends the copy
+`failed`, "Its image did not build: " and the build's start and end within 500 characters.
+
+**The Tailscale key.** A copy has an address of its own on the owner's Tailscale network, never
+another port of the platform's name, see "Trying a feature" in `docs/devflow-architecture.md`. For
+it the owner gives Dev flow, once, the secret of an OAuth client he makes in Tailscale: under
+Connections on the Projects page, "Tailscale, for trying features", "Give a key", "Replace" and
+"Remove", with the one line "It may only add nodes tagged tag:try to your network." Making it is his
+step, in Tailscale's admin console:
+
+1. In the access controls, a tag owned by him, `"tagOwners": {"tag:try": ["autogroup:admin"]}`, and
+   a rule that lets his own devices reach `tag:try` on 443 and lets `tag:try` reach nothing, such as
+   `{"action": "accept", "src": ["autogroup:member"], "dst": ["tag:try:443"]}` and no rule with
+   `tag:try` as its `src`. Tailscale's rules allow only what one names, so a node of `tag:try` can
+   be reached and can reach nothing.
+2. Under Settings, OAuth clients, a new client with the scope to write auth keys, its tag
+   `tag:try`. Its secret, `tskey-client-…`, shown once, is the key.
+
+`PUT /devflow/api/tailscale-key`, `{"key"}`, origin checked, takes only `tskey-client-` followed by
+letters, digits and dashes, at most 256 characters, the space around it dropped, else `422` naming
+`key` and nothing stored, an auth key, `tskey-auth-…`, among the refused; Dev flow does not ask
+Tailscale whether it works. It is sealed in the vault under `tailscale-key`, as the API key is, and
+`tailscale_keys` holds only that there is one and when, which `GET` answers as `{"set", "given_at"}`;
+`DELETE` forgets both, `204`. None of them ever answers the key. Without it a copy is refused, `409`
+saying where to give it, and nothing changes. The code is `src/DevFlow/Tailscale/`.
+
+**Its address.** Once the copy's container runs, its machine asks for the key with its own key,
+`POST /devflow/api/machine/slots/{id}/tailscale`, which answers it only for a wanted `try` slot of
+that machine whose copy has not ended, `{"key", "url"}` with `Cache-Control: no-store`: the secret
+with `?ephemeral=false&preauthorized=true` added, so the node stays and needs no approval, and the
+`url` of the commit's `.devflow/project.json`, kept on the copy when it was asked for. `404` for any
+other slot, another machine's among them, and `409` with where to give one when the owner gave none,
+which fails the copy saying so. The program starts the node beside the copy, see "The machine
+program", reads its name, and reports it with `sync` as the slot's `address`, `https://` and the
+node's `Self.DNSName` from `tailscale status --json`, without its last dot: `try`, or `try-1` and so
+on when Tailscale gave the name a number at its end. Dev flow keeps it as the copy's `origin`, once,
+only when it is `https`, its host ends in `.ts.net` and it has no port or path, else the `sync` is a
+`422` naming it; an address is shown and opened only when it is such a one. The job is then handed
+out with it as `to_try.origin`. A node that stops, Tailscale refusing the key among the reasons, or
+that has no name two minutes after it started, fails the copy at
+`POST /devflow/api/machine/copies/{id}/node-failed`, `{"reason"}`, in words first, "Tailscale refused
+the key, so the copy has no address. Make an OAuth client whose tag is tag:try and give its secret
+under Connections on the Projects page.", "The Tailscale node beside the copy had no name after two
+minutes, so the copy has no address." or "The Tailscale node beside the copy stopped, so the copy
+has no address.", then its last lines with every key in them put as `tskey-…`, within 500
+characters, and gives its place back.
+
+**Running it.** The try slot's worker, said hello with the copy's commit as its version and judged
+for a rebuild by its base image alone, is handed the copy's one run, a job of kind `try`, see "A
+copy's run" under "Jobs", once the copy has an `origin`, where people open it, the address of the Tailscale node beside it,
+see "Its address"; until then nothing is handed out, and `CopyStore.Origin` sets it in some tests. The commit's own `.devflow/project.json` is read as the app for its `start` and `url`; one
+missing, not valid or with no `start` or no `url` ends the copy `failed` saying so. Handing it out
+moves the copy to `starting` and records the `url` on it again, as asking for it did. The worker:
+
+- clones the repository with the job's key, which only fetches, names the commit as the feature's
+  branch in its own repository, and the agent clones that afresh, exactly the commit;
+- runs `start` there as `agent`, in a process group of its own, through `setpriv` and `setsid`, as
+  for pictures, see "Screenshots", in an environment built from nothing: the agent's home, `PATH`
+  and `LANG`, the project's values, `DEVFLOW=1`, `DEVFLOW_ORIGIN`, the origin with its scheme and no
+  path, and `DEVFLOW_CACHE_DIR`. Neither the worker's key, the fetch key nor a Claude login is in
+  it or anywhere the agent can read: the keys stay in root's process and folders, and the job
+  carries no login;
+- sends what the project prints as the run's log, scrubbed as every job's is;
+- asks `url` every second until it answers below 500, for at most 30 minutes, `TryJob.UpWithin`,
+  rather than the pictures' 3, since a first start compiles everything, and says `up`: the copy is
+  `up` at its origin with the path of `url`, as `address`, until `close_at`;
+- keeps it running until the answer to a post to the run's log says stop, then ends its whole
+  group, `SIGTERM` and `SIGKILL` 10 seconds on to whatever ignored it, and sends `stopped`.
+
+A copy runs while its `start` does: the start exiting, with any code, before or after the project
+answered, ends the copy `failed`, "The project's start exited with N before it answered at <url>" or
+"The project stopped by itself: its start exited with N", and so does one that never answers, "The
+project did not answer at <url> within 30 minutes", each with its last lines. A copy whose worker
+goes quiet has its run lost, as any run, and ends `failed`, "Its worker stopped answering, so the
+copy was lost", `CopyStore.WorkerLost`. Each gives its place back. Closing a copy, or asking for
+another, asks its run to stop, as "Stop now" does; its run then ends `ended`. A copy's run is no
+work: in no card's story, no usage and not in Running now, with no fix round, and its end makes no
+project wait.
+
+**Giving the place back.** When the copy ends, closed, failed, or ended by a second copy asked for,
+its project's slots are brought up to date in the same transaction: the lent slot is wanted again as
+the placements say now, so it is not when they changed to fewer workers meanwhile, and its own is
+not wanted, and goes with the machine's next `sync`. A machine removed ends its copy first, with
+`problem` "Its machine was removed".
+
+**It closes by itself**, so none stays up forgotten, on its project's minute, beside the sweep of
+lost runs, `CopyStore.EndDue`, which asks the code host nothing and so runs whether or not it
+answers, and again once a read stored what it found, so a merge ends it on the read that saw it. A
+copy not ended ends `ended`, giving its place back in the same transaction, with `problem` the
+first that applies: "Its feature was merged, so it closed", "Its feature was closed, so it closed",
+for a feature closed or no longer picked, "Its time was up, so it closed by itself", once
+`close_at` has come, and "It waited more than two hours for a place, so it was ended", for one still
+`waiting` two hours, `CopyStore.WaitsAtMost`, after it was asked for, its worker's card taking
+longer or its machine never beginning it. One building or starting is not ended so: a start that
+never answers fails within 30 minutes by itself. Disconnecting its project deletes the copy with
+it, its slots and its run, so its machine's next `sync` lists no slot for it and the machine removes
+its container; a machine removed ends it, see above. A machine that was offline while its copy ended
+is answered at its next `sync` that the copy's slot is not wanted, and removes the container it left
+running and its image. Merging the feature or sending it back needs no closing first: a feature
+sent back keeps its copy, as what the owner is looking at.
+
+**When the branch moves on.** A copy never follows its branch: it would change under the owner
+while he tries it. On its project's minute, once the branches were watched, `CopyStore.CountNewer`
+compares each copy not ended whose feature's branch is now at another commit, one it has not counted
+yet, with that commit, `ICodeHost.Ahead`, GitHub's `compare/{copy}...{head}` `ahead_by`, as the
+app, and keeps it on the copy as `newer_commit` and `newer_by`, from
+`migrations/0102_copy_newer.sql`; one the code host does not answer is compared again on the next
+minute. The feature's story then says how many commits the copy is behind, `try.behind`, while
+`newer_commit` is still where the branch is, and the card "Try it" says "There is a newer version,
+2 changes ahead." with "Start again with it". Nothing happens to the copy until he does. Starting
+again asks for a copy as "Try it" does, at the newest commit: a copy of the same feature at another
+commit is replaced by one that keeps its place, the same machine and any worker's place it
+borrows, as free as it was, its slots brought up to date once, so a lent worker is not wanted back
+in between; and its time starts anew once it is up.
+
+**One at a time.** A user has at most one copy not ended. Asking for another, of any of their
+projects, ends the one they have; asking again for the same feature at the same commit answers the
+one they have. Asking for the same feature at another commit starts it again in its place, see
+"When the branch moves on". Every change takes all the user's projects first, as removing a machine does, so two
+askings at once make one copy. Another user's copy is never seen or ended.
+
+**Not work.** A copy is started also while its project is paused, outside its schedules, past its
+daily budget or at a usage limit, and counts in no usage and no limit.
+
+**What a project does to be tried.** Its `start` runs as the copy's, in a container whose only way
+in is the Tailscale node beside it, which takes https at the address and sends it on, with the
+address's own name as its host, to the port of `url`. So a project that is to be tried:
+
+- with `DEVFLOW_ORIGIN` set, answers on the port of `url` for any host, and takes that origin as its
+  own wherever it checks one, cookies and forms among them; without it, starts as before;
+- with `DEVFLOW=1`, makes the account `login` in `.devflow/project.json` names, a made up user and
+  password, no secret, which the card "Try it" shows to whoever tries it, and fills the copy with
+  made up data, only ever made up: nothing of the owner's is in the container to copy;
+- fakes everything outside it, a code host above all: a copy holds no key that writes anywhere, and
+  must send nothing out;
+- answers `url` only once it is ready to be tried, since the copy is `up` from the first answer
+  below 500, and exits when it cannot be, so the copy fails saying so rather than half started.
+
+This platform's own start, `.devflow/start.sh`, is the example. Without `DEVFLOW_ORIGIN` it answers at
+`http://localhost:8000` for that host alone, as the check's pictures need; with it, every service in
+`infra/services.json` is given it as its `public_origin` and Caddy listens on port 8000 for any host.
+The core's cookies need https, which the address has. With `DEVFLOW=1` it makes `demo@example.com`,
+with a made up password of 21 characters, `login_user` and `login_password` in `.devflow/lib.sh`,
+with an invite from `platform_core invite` and the registration form, as a person registers, so
+nothing in the core changes for it; then runs `demo/seed`, when the file is there and may be run,
+from the repository's top, with `DEMO_ORIGIN`, the origin,
+`DEMO_URL`, where the seed reaches the platform, `DEMO_USER` and `DEMO_PASSWORD`, the account's.
+The seed logs in as a program does, posting the login form with `Origin: $DEMO_ORIGIN`, never
+through a browser, and fails with a code other than 0, which fails the start. The account and the
+seed go through a Caddy of their own on `http://localhost:8009`, and Caddy on port 8000 starts only
+after them, so the copy answers once it is filled. Dev flow in it always fakes GitHub, whatever the
+environment holds, so its banner "Fake GitHub. Nothing here is real." shows in the copy. It prints
+`start: ready at <origin>` once it may be opened. Its tests, `.devflow/start.test.sh`, start it as
+a copy does, behind a Caddy that plays the node at `https://try.test:8443`, and as before; Dev
+flow's check runs them after its lanes whenever e2e runs its whole suite.
+
+Its `project.json` names no `login` yet. The Dev flow that tries a change to `.devflow/` is the
+released one, and one released before `login` refuses a `project.json` that has it, so no check of
+this project would run. So the account is in `.devflow/lib.sh` for now, and the card "Try it" shows
+no login until `project.json` names it, with the same user and password, once the Dev flow that
+reads it is released; `login_user` and `login_password` take `project.json`'s `login` once it is
+there.
+
+The routes, the user's, in `CopyEndpoints`:
+
+- `POST /devflow/api/projects/{id}/features/{number}/copy`, origin checked, asks for a copy and
+  answers it as `GET` does, `200`. `404` for a project or feature the caller does not have; `409`
+  with why, as `detail`, while the caller has given no Tailscale key, "Give Dev flow a Tailscale key
+  under Connections on the Projects page, 'Tailscale, for trying features', so a copy has an address
+  of its own", for a feature that cannot be tried, "It has no branch yet", "Its branch has
+  nothing on it yet", "It is merged already" or "It is closed", for a `.devflow/project.json` at the
+  commit that is missing, not valid, or has no `start` or no `url`, and for no place, nothing
+  changed then; `503` when the code host did not answer.
+- `GET /devflow/api/copy` answers the caller's copy not ended, or else the newest they asked for,
+  `{"id", "project_id", "project", "feature", "feature_title", "commit", "machine", "borrows", "waits_for_place", "state", "address", "problem", "asked_at", "up_at", "close_at", "ended_at", "commit_title", "commit_at", "login"}`:
+  `machine` the name of the machine chosen, null once it was removed; `borrows`, whether it takes a
+  worker's place; `waits_for_place`, whether it waits for that worker to be gone; `state`,
+  `waiting`, `building`, `starting`, `up`, `failed` or `ended`; `address` once it is up; `problem`,
+  why it failed or why it ended when it was not closed; and `close_at`, two hours after it was up,
+  `CopyStore.Lasts`; `commit_title`, the first line of its commit's message, and `commit_at`, when
+  it was committed, read once from GitHub when it was asked for, `GET /repos/{owner}/{repo}/commits?sha=<commit>&per_page=1`,
+  `ICodeHost.Commit`, and both null when GitHub did not answer, which refuses nothing; and `login`,
+  `{"user", "password"}`, the commit's `.devflow/project.json` `login`, made up data kept with the
+  copy from `migrations/0101_copy_shown.sql`, null for a project that names none; and
+  `latest_close_at`, the latest it may close, eight hours after it was up, null before. `204` when
+  they never asked for one. An agent's token reads it at `read`.
+- `DELETE /devflow/api/copy`, origin checked, closes the copy not ended and gives its place back,
+  `204`; `404` when there is none.
+- `POST /devflow/api/copy/more-time`, origin checked, "Keep it two more hours": the copy that is
+  up closes two hours later than it was to, `CopyStore.MoreTime`, never later than eight hours
+  after it was up, `CopyStore.LastsAtMost`, and is answered as `GET` answers it, `200`; `404` when
+  there is none open, `409` with why while it is not up yet, "It is not up yet, so it has no end to
+  move", and once it closes at the latest it may, "It already closes eight hours after it was up,
+  the longest a copy stays open". Under all the user's projects, as every change to a copy, so it
+  never crosses the minute that ends it.
+
+An agent's token gets no level on asking or closing, so an agent never starts a copy.
+
+**The table**, `copies`, from `migrations/0098_copies.sql`, guarded like every scoped table and gone
+with its project or its feature: `id`, `project_id`, `user_id`, `feature_id`, `commit`, `machine_id`,
+null only once it ended and its machine was removed, `slot_id`, the worker slot it borrows or null,
+`state`, `address`, `problem`, `place_free_at`, `asked_at` and `asked`, the order it was asked in,
+`up_at`, `close_at` and `ended_at`, set with `failed` and `ended`. `newer_commit` and `newer_by`, from
+`migrations/0102_copy_newer.sql`, say where its branch moved on to and by how many commits. A unique index holds one not ended
+for each user. The same migration adds `try` to `worker_slots.kind` and `machines.keep_free_gb`.
+
+**In the fake mode**, `POST /devflow/api/fake/copies/{id}` with `{"state", "address", "problem"}`
+takes a copy through its states as its machine and worker will: forward through `waiting`,
+`building`, `starting` and `up`, `up` only with an address, from now until `close_at`, or with
+`"up_minutes_ago"`, 0 to 600, from so many minutes ago, so a test shows a copy near its end; or
+`failed` with a problem from any state before it ends, which gives its place back. `204`; `404` for no such
+copy of the caller's; `409` for a state it does not move to from where it is.
+
+**Its tests** are `tests/DevFlow.Tests/Copies/`: `CopyPlaceTests`, `CopyRunTests`, `CopyEndTests` and
+`CopyNewerTests`, named as the cards name them, and `CopyStateTests`;
+`tests/DevFlow.Worker.Tests/Copies/TryJobTests`, the worker's side; and `tests/DevFlow.Machine.Tests/CopyTests`, the machine's.
+
 ## The worker
 
 The worker is the program in a worker's container, `src/DevFlow.Worker/`: started with Dev flow's
@@ -4453,9 +4796,17 @@ behind one narrow interface. What it says to Dev flow is `src/DevFlow.Protocol/`
 paths, its requests and their JSON, which Dev flow's worker routes take too, so a change that breaks
 either side fails to compile. Why it is built so is "Workers" in `docs/devflow-architecture.md`.
 A job Dev flow hands it, see "Jobs", it builds, see "A build job" below, reviews, see "Review",
-reads, see "Reading a card" under "Jobs", or checks again, see "A recheck" below, by its kind; one
-of a kind it does not know is left, and Dev flow finds its run lost. The image it runs in and the
-commands that start it are "Starting a worker".
+reads, see "Reading a card" under "Jobs", checks again, see "A recheck" below, or runs a copy of a
+feature, see "A copy" below, by its kind; one of a kind it does not know is left, and Dev flow finds
+its run lost. The image it runs in and the commands that start it are "Starting a worker".
+
+**A copy** of a feature, a job of kind `try`, is run by `src/DevFlow.Worker/Try/TryJob.cs`, as
+"Running it" under "Trying a feature" says: refused before anything runs, as a failure outside the
+card, when its commit is not a full commit id, its branch, base or origin is not one the worker
+takes, or it has nothing to start or no `url` on `localhost`; then the commit fetched as a check's
+is, `WorkerJob.FetchCommit`, the project started as the agent, its `url` waited for and the copy
+kept up until the run's log hears stop. No agent runs, and nothing is committed or pushed. Its
+tests are `TryJobTests` in `tests/DevFlow.Worker.Tests/Copies/`.
 
 **A recheck** is run as a check job is, see "The check job" under "Setting up a project", in
 `BuildJob.Rechecking.cs`: refused before anything runs, as a failure outside the card, when it names
@@ -5156,7 +5507,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | Field | What it is |
 |---|---|
 | `job_id` | The run's id, which the job's routes take |
-| `kind` | `build`, `review`, see "Review", `fix`, see "Fixing", `conflict`, see "A conflict" under "The end of a feature", `feature_review`, see "Reviewing a feature", `feature_fix`, see "Fixing a feature" there, `read`, see "Reading a card" below, or `recheck`, see "A recheck" below |
+| `kind` | `build`, `review`, see "Review", `fix`, see "Fixing", `conflict`, see "A conflict" under "The end of a feature", `feature_review`, see "Reviewing a feature", `feature_fix`, see "Fixing a feature" there, `read`, see "Reading a card" below, `recheck`, see "A recheck" below, `check`, see "Setting up a project", `setup`, there too, or `try`, a copy of a feature, see "A copy's run" below |
 | `card` | `number`, `title` and `body`, as the card was picked; for a conflict or a whole feature's review or fix, the feature's parent's; for a reading, the feature's parent's, or the card's on its own |
 | `repository` | `owner`, `name`, `clone_address`, where git fetches and pushes it, and `default_branch` |
 | `branch` | `devflow/<number>-<slug>`: the title lowercased, each run of anything but ASCII letters and digits one hyphen, trimmed, cut to 40 characters; `devflow/<number>` when nothing is left |
@@ -5165,7 +5516,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `report_schema` | `contracts/devflow/report.schema.json`, the report's form; for a review the verdict's, and for a reading `contracts/devflow/reading.schema.json`, the reading's |
 | `check` | `check` from the project's `.devflow/project.json` on its default branch, read as the app; empty for a reading, which runs none |
 | `credential` | What the agent logs in with, the one the project's `runs_on` names when the job was handed out: `{"kind": "subscription", "secret": "<the run's user's Claude token>"}`, see "Claude login", or `{"kind": "api_key", "secret": "<their API key>"}`, see "The API key"; null on a check and a recheck, which run no agent. The run records its `kind` as `credential`. The worker refuses an agent's job without one of the two kinds and a secret as a protocol error, outside the card, and scrubs the secret from everything it sends back, as it did the token |
-| `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup, a check and a recheck; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
+| `values` | The project's values, each `name` and `value`, opened in the transaction that takes the work, on every job that runs the project's code, a build, a fix, a conflict, a feature's fix, a setup, a check and a recheck, and a copy of a feature; an empty list on a reading and a review, of a card, a feature or a setup, which run none of it. See "Setting up a project" and "The worker" |
 | `push_key`, `push_key_expires_at` | A key the app made for this job, narrowed to fetching and pushing the repository's code, `Push`, never `PushCi` whatever `ci_changes` says, and when it stops working, an hour on |
 | `ci_changes` | Whether the run may push changes to the project's `.github/workflows/`, decided when the job is handed out and recorded on the run as `ci_changes`, `migrations/0074_run_ci_changes.sql`: for a build, a card's fix, a feature's fix, a setup and a setup's fix, `allowed` when `agents_change_ci` is on and the installation's grant, read through `ICodeHost.WorkflowsGranted` and kept five minutes, is `granted`; `not_granted` when it is on and the grant is not granted or could not be read; and `off` otherwise. A conflict reads the grant alone, whatever `agents_change_ci` says: `base_only` when it is `granted`, and `not_granted` otherwise, `migrations/0078_run_ci_changes_base_only.sql`; its merge may carry what its base changed in `.github/workflows/` and nothing more, which the worker's root checks, see "A conflict job" under "The worker". A reading and every review carry `off` and read no grant. The push key route follows it, see "A fresh push key", and the worker checks the work against it before its push, step 8 of "A build job"; the brief says it, see "The brief". The worker refuses a job with any other value as a protocol error, outside the card |
 | `committer` | `name` and `email`, the app's bot, `<app-slug>[bot]` and `<id>+<app-slug>[bot]@users.noreply.github.com`, read once from GitHub's `GET /users/<app-slug>[bot]` and kept; `devflow-fake[bot]` with a fixed address in the fake mode |
@@ -5175,6 +5526,7 @@ queued; moves it to `building`; records a run for the worker; and answers `200` 
 | `to_review_feature` | For a whole feature's review, what it reads besides the code, see "Reviewing a feature"; null on any other job |
 | `to_read` | For a reading, `cards`, each card it reads, `number`, `title` and `body` as picked, in the feature's order, which the reading must answer for each exactly once; null on any other job |
 | `to_recheck` | For a recheck, `commit`, the merge commit Dev flow made bringing the card's base in, which the worker checks; null on any other job |
+| `to_try` | For a copy of a feature, `commit`, the copy's commit, which the worker checks out exactly, and `origin`, where people open it, a scheme and a host with an optional port and no path, which the project is given as `DEVFLOW_ORIGIN`; null on any other job |
 
 The model and the limits are read from the project's settings in the transaction that takes the
 card, so the job carries them as they are then, and the run keeps them whatever is changed after;
@@ -5185,6 +5537,18 @@ held for one short transaction and never while GitHub answers; a push key made f
 worker took first is dropped unused. The project's page says when the Claude login stops work for a project on the
 subscription: `GET /devflow/api/projects/{id}/workers` answers `held`, `no_claude_login`,
 `claude_login_expired` or null, and the Workers card shows it, see "The pages".
+
+**A copy's run**, kind `try`, runs a copy of a feature until it is told to stop, see "Trying a
+feature": it is handed only to the worker of the copy's try slot, built from the copy's commit,
+with no card, brief, check, model or credential, the feature's branch as `branch` and the default
+branch as `base`, the commit's own `start` and `url`, the project's values, a key that only
+fetches, `limits.minutes` 150, which the worker does not hold it to, and `to_try`. No pause,
+schedule, budget, limit or watch holds it. Its worker posts the project's output as the run's
+log and says `up` at `progress`, `{"worker_id", "state": "up"}`, once the project answers; it
+hears that it is to end from the answer to a post to its log, as "Stop now" works, which closing
+the copy asks. Its result is `stopped` when it was told to stop, recorded `ended`, or `failed`
+with why, recorded `failed`; lost, as any run, when its worker goes quiet. A run of kind `try` is
+in no card's story, no usage and not in Running now, takes no fix round, and makes no project wait.
 
 **A recheck**, kind `recheck`, checks a card again once Dev flow brought its base into its branch
 cleanly, see "Keeping a card current" under "The merge check", before the card merges. A card is
@@ -6327,7 +6691,21 @@ one, in their order, and, once the feature is merged, the issues under it carryi
 closed; read from `project_issues`, since merging closes the parent and a closed step that never
 started is no card, so a done step's place in the order is not kept, and one closed before the
 merge was one between the cards; and `run_now`, `{"outside_schedule", "something_to_run", "on"}`,
-see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`.
+see "Run now anyway" under "Jobs", read in the same transaction by `FeatureStory.ForPage`; and `try`, what the card "Try it" shows, read in the same transaction by `CopyStore.ForFeature`, see "Trying a feature":
+`offered`, whether the feature has a branch with something on it and is neither merged nor
+closed, the rule asking for a copy keeps; `borrows`, whether a copy asked for now would take the
+place of one of the project's workers, by the same choice asking makes; `first`, whether no copy of
+the project has been up before; `copy`, the caller's newest copy of this feature as
+`GET /devflow/api/copy` answers one, null when they never asked for one; `waits_for`, while that
+copy waits for the worker whose place it takes, the title of the card or feature that worker is
+busy with, null otherwise; `run`, `{"id", "has_log", "log_pruned"}`, the copy's run once it was
+handed out, null before; `log_tail`, for a copy that `failed`, the last 20 lines of its run's log,
+oldest first, `CopyStore.TailLines`, empty otherwise; `other`, `{"project_id", "project",
+"feature", "feature_title", "state"}`, the caller's copy of another feature not ended, which
+asking for this one closes, null when none; and `behind`, how many commits that copy, not ended,
+is behind the feature's branch, once counted, null otherwise, see "When the branch moves on" under
+"Trying a feature". None of it is read from the code host, so the page
+reads it every two seconds while a copy is under way.
 
 **Answering.** `POST /devflow/api/projects/{id}/features/{number}/decisions/{run}/{position}/fine`
 keeps the answer `fine`, "Keep the agent's choice" on the decision's page, to that decision, in one transaction with what it checks,
@@ -6412,6 +6790,41 @@ one that cannot be read an alert. Top to bottom:
 Beside the way to done a side column, "Main plus side panel" in `design/DESIGN.md`, stacking under
 it on phone, holds what the feature is made of:
 
+- **"Try it"**, first in the column, `src/try-it.tsx`, on a feature `try.offered` says can be
+  tried, or whose copy has not ended: a card with its state's status label on its right, "Not
+  tried", "Waiting for a worker", "Waiting for a machine", "Building", "Starting", "Up", "Failed"
+  or "Closed". Its buttons are secondary, never the page's primary, and it is no step of the way
+  to done, since trying decides nothing. Not tried: "Open this feature as it is now, with made up
+  data.", "Building in <project> waits while you try it." when `borrows`, and "Try it", which asks
+  for a copy, `POST …/features/{number}/copy`; with `other` set it first opens the dialog "Close
+  <other feature> and try this one?", "Close and try", since a user has one copy at a time. Under
+  way: the step list "Starting the copy", "Finding a place", "Building" and "Starting", the current
+  one with what it waits for in words, "Waits for <waits_for> to finish", "Waits for a worker of
+  <project> to finish its card" while that worker holds no run, or "Waits for <machine> to begin
+  it"; how long it has taken, "2 min 5 s so far"; "The first start takes a while; the next ones are
+  faster." when `first`; "Show the log" once it has a run; and "Close it". Up: "Open <feature>", a
+  link in a new tab, only for an address of the owner's Tailscale network, `https`, a host ending
+  in `.ts.net` and no port, and otherwise a line saying it is not opened from here; the address in
+  mono with "Copy"; the login's user and password, each with "Copy", for a project whose
+  `.devflow/project.json` names a `login`; the commit by its title and age, "Show the plan · 2 h
+  ago", or its short id when GitHub did not answer its title; when it closes by itself; "Keep it
+  two more hours", `POST /devflow/api/copy/more-time`, while it closes before its
+  `latest_close_at`; and "Close it", `DELETE /devflow/api/copy`. From fifteen minutes before
+  `close_at`, `CLOSING_SOON_MS`, its status is "Closing soon" in the `needs-you` tone, with "It
+  closes by itself in 10 min, at 16:05." above its link in the needs you colours, `--accent-soft`
+  and `--accent-text`; it is said on the card only, no item under "Needs you" and in no count.
+  With `behind` set, "There is a newer version, 2 changes ahead.", or "1 change", on a
+  `--surface-2` inset named "A newer version", with "Start again with it", which asks for a copy
+  of the newest commit, in the copy's place.
+  Failed: why, its `problem`, the last lines of its log, "Try
+  again", which asks anew, and "Show the log". Closed: "Closed. Nothing in it was kept.", then why it
+  ended when it was not closed, such as "Its time was up, so it closed by itself.", then as not
+  tried. Asking and closing are followed as every action of the page is,
+  see "Acting from the page", a refusal said under the card as an alert; while the copy is under
+  way the page reads the route again every two seconds, `TRY_READ_EVERY_MS`, only while it is
+  visible, until it is up, failed or ended, and while it is up every 30 seconds,
+  `TRY_READ_UP_EVERY_MS`, so it sees within a minute that the copy closed by itself. The command that
+  checks the branch out stays under "Technical details".
 - **"Cards"**, "<landed> of <all> landed" in mono on its right, an ignored card and the owner's
   step in neither, over a
   steps bar, one step per card, landed, the first not landed current, the rest to do: the list

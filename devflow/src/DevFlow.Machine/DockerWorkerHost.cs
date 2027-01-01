@@ -27,6 +27,13 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
     /// name alone.</summary>
     public const string KeyVariable = "DEVFLOW_PROJECT_KEY";
 
+    /// <summary>Where a copy's worker finds its build cache, the agent's <c>DEVFLOW_CACHE_DIR</c>, which
+    /// the base image makes the agent's, so a new volume mounted there is the agent's too.</summary>
+    public const string CacheFolder = "/home/agent/.cache/devflow";
+
+    /// <summary>The volume a project's copies keep their build cache in, <c>devflow-&lt;project&gt;-try-cache</c>.</summary>
+    public static string CacheVolume(string projectName) => $"devflow-{projectName}-try-cache";
+
     /// <summary>The worker's image tag carries this many characters of its recipe's version.</summary>
     private const int VersionInTag = 12;
 
@@ -60,10 +67,11 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(building);
         var setup = slot.Kind == "setup";
-        var trial = slot.Kind == "trial";
-        var name = setup ? $"devflow-{slot.ProjectName}-setup"
-            : trial ? $"devflow-{slot.ProjectName}-trial"
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"devflow-{slot.ProjectName}-{slot.Number}");
+        // A copy's worker is built as a trial's is, from the recipe at its commit, into an image of
+        // its own removed with it.
+        var copy = slot.Kind == "try";
+        var trial = slot.Kind == "trial" || copy;
+        var name = WorkerName(slot);
         try
         {
             // First what is in the way, so nothing is built for a worker that cannot start.
@@ -99,8 +107,9 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
             {
                 if (slot.RecipeVersion is not { } commit)
                 {
-                    // A trial slot no trial wants is not wanted, so this is not reached; said all the same.
-                    return new StartOutcome.Problem(SlotStates.Waiting, "Dev flow named no trial for the slot");
+                    // A trial slot no trial wants, or a try slot with no copy, is not wanted, so this is
+                    // not reached; said all the same.
+                    return new StartOutcome.Problem(SlotStates.Waiting, copy ? "Dev flow named no copy for the slot" : "Dev flow named no trial for the slot");
                 }
 
                 switch (await TrialImage(slot, baseImage, await devFlow.Recipe(key, cancellationToken, commit), building, cancellationToken))
@@ -161,6 +170,14 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
                 arguments.InsertRange(arguments.IndexOf("--restart"), ["--label", $"{DockerLabels.TrialImage}={image}"]);
             }
 
+            if (copy)
+            {
+                // The project's build cache for its copies, a volume of its own kept from one copy to
+                // the next, as DEVFLOW_CACHE_DIR; never given to a worker that builds cards, since code
+                // nobody has approved writes to it.
+                arguments.InsertRange(arguments.IndexOf("--restart"), ["--volume", $"{CacheVolume(slot.ProjectName)}:{CacheFolder}"]);
+            }
+
             arguments.Add(image);
             try
             {
@@ -183,13 +200,155 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         }
     }
 
+    /// <summary>The container of <paramref name="slot"/>'s worker: <c>devflow-&lt;project&gt;-setup</c>,
+    /// <c>devflow-&lt;project&gt;-trial</c> or <c>-try</c>, or <c>devflow-&lt;project&gt;-&lt;number&gt;</c>.</summary>
+    public static string WorkerName(MachineSlot slot)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        return slot.Kind == "setup" ? $"devflow-{slot.ProjectName}-setup"
+            : slot.Kind is "trial" or "try" ? $"devflow-{slot.ProjectName}-{slot.Kind}"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"devflow-{slot.ProjectName}-{slot.Number}");
+    }
+
+    public async Task<IReadOnlyList<HostedNode>> Nodes(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return [.. (await docker.Nodes(cancellationToken)).Select(node => new HostedNode(node.Slot, node.Name, node.State))];
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Starts the node beside the copy's container, named after it: the image
+    /// <see cref="TailscaleNode.Image"/>, pulled when it is not there, in the copy's network and no
+    /// other, with no port published and no file shared, only the node's state volume, which stays;
+    /// in userspace, named <see cref="TailscaleNode.Hostname"/>, tagged <c>tag:try</c>, with 256 MB
+    /// and Dev flow's labels, and the key in the <c>docker</c> process's environment alone. A
+    /// container of its name that is not the program's, or the node of another slot, is in the way and
+    /// never removed.
+    /// </summary>
+    public async Task<StartOutcome> StartNode(MachineSlot slot, TailscaleKeyAnswer key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(key);
+        var copyName = WorkerName(slot);
+        var name = TailscaleNode.Name(copyName);
+        if (TailscaleNode.ServeConfig(key.Url) is not { } serve)
+        {
+            return new StartOutcome.Problem(SlotStates.Failed, $"The copy's url, {key.Url}, is no http or https address the node can serve");
+        }
+
+        try
+        {
+            if (await docker.Labels(name, cancellationToken) is { } labels)
+            {
+                if (labels.GetValueOrDefault(DockerLabels.Managed) != "true"
+                    || !string.Equals(labels.GetValueOrDefault(DockerLabels.NodeFor), slot.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return new StartOutcome.Problem(SlotStates.Failed, $"A container named {name} that Dev flow did not start for this copy is in the way");
+                }
+
+                await docker.Remove(name, cancellationToken);
+            }
+
+            if (!await docker.ImageExists(TailscaleNode.Image, cancellationToken))
+            {
+                await docker.Pull(TailscaleNode.Image, cancellationToken);
+            }
+
+            List<string> arguments =
+            [
+                "-d", "--name", name,
+                "--label", $"{DockerLabels.Managed}=true",
+                "--label", $"{DockerLabels.NodeFor}={slot.Id:D}",
+                // The copy's network and nothing else: no port of the machine's, no network of its
+                // own, and the copy reached on the loopback they share.
+                "--network", $"container:{copyName}",
+                "--restart", "unless-stopped",
+                "--memory", TailscaleNode.Memory,
+                // Its state, so its name and certificate stay from one copy to the next; a volume,
+                // never a folder of the machine's.
+                "--volume", $"{TailscaleNode.StateVolume}:{TailscaleNode.StateFolder}",
+                "-e", TailscaleNode.KeyVariable,
+                // In userspace, so it makes no network device the copy's own code could route through.
+                "-e", "TS_USERSPACE=true",
+                "-e", $"TS_HOSTNAME={TailscaleNode.Hostname}",
+                "-e", $"TS_EXTRA_ARGS=--advertise-tags={TailscaleNode.Tag}",
+                "-e", $"TS_STATE_DIR={TailscaleNode.StateFolder}",
+                "-e", $"TS_SOCKET={TailscaleNode.Socket}",
+                "-e", $"TS_SERVE_CONFIG={TailscaleNode.ServeFile}",
+                "-e", $"{TailscaleNode.ServeVariable}={serve}",
+                "--entrypoint", "/bin/sh",
+                TailscaleNode.Image,
+                "-c", TailscaleNode.Command,
+            ];
+            await docker.Run(arguments, new Dictionary<string, string> { [TailscaleNode.KeyVariable] = key.Key }, cancellationToken);
+            return new StartOutcome.Started();
+        }
+        catch (DockerFailedException e)
+        {
+            return new StartOutcome.Problem(SlotStates.Failed, TailscaleNode.Scrub(e.Message, key.Key));
+        }
+    }
+
+    public async Task<string?> NodeAddress(HostedNode node, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return await docker.Exec(node.Name, ["tailscale", $"--socket={TailscaleNode.Socket}", "status", "--json"], cancellationToken) is { } status
+            ? TailscaleNode.Address(status)
+            : null;
+    }
+
+    public async Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(copy);
+        try
+        {
+            // A container in another's network joins the namespace that one has as it starts. The
+            // copy's container started again, by its restart policy or Docker's own restart, has
+            // a new one, and the node stays in the old.
+            return await docker.StartedAt(node.Name, cancellationToken) is { } nodeAt
+                && await docker.StartedAt(copy.Name, cancellationToken) is { } copyAt
+                && copyAt > nodeAt;
+        }
+        catch (DockerFailedException)
+        {
+            return false;
+        }
+    }
+
+    public async Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return await docker.Logs(node.Name, TailscaleNode.Lines, cancellationToken);
+    }
+
+    public async Task RemoveNode(HostedNode node, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        try
+        {
+            // The container alone: its state's volume stays for the next copy.
+            await docker.Remove(node.Name, cancellationToken);
+        }
+        catch (DockerFailedException e)
+        {
+            throw new HostFailedException(e.Message);
+        }
+    }
+
     public async Task<StartOutcome.Problem?> Build(MachineSlot slot, string baseImage, Action building, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(building);
         // A setup slot runs the base image itself, and a trial's image is built when its worker
         // starts, being of that trial alone.
-        if (slot.Kind is "setup" or "trial")
+        if (slot.Kind is "setup" or "trial" or "try")
         {
             return null;
         }
@@ -251,7 +410,7 @@ internal sealed class DockerWorkerHost(IDocker docker, MachineClient devFlow, st
         switch (answer)
         {
             case RecipeAnswer.Found { Recipe: var recipe, Version: var version }:
-                var image = $"devflow/{slot.ProjectName}:trial-{version[..VersionInTag]}";
+                var image = $"devflow/{slot.ProjectName}:{slot.Kind}-{version[..VersionInTag]}";
                 building();
                 try
                 {

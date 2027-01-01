@@ -216,7 +216,10 @@ public sealed class ContractTests
         Assert.NotNull(log!["responses"]?["200"]?["content"]?["text/event-stream"]);
         Assert.True(log["responses"]!.AsObject().ContainsKey("404"), "the log stream answers 404");
         var schemas = document["components"]!["schemas"]!;
-        Assert.Equal(["busy_workers", "next", "next_more", "runs"], schemas["RunningList"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(["busy_workers", "copy", "next", "next_more", "runs"], schemas["RunningList"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["address", "feature", "feature_title", "project", "project_id", "state"],
+            schemas["RunningCopy"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
         Assert.Equal(
             ["feature", "job", "link", "link_card", "number", "project_id", "project_name", "reason", "run_now", "state", "title"],
             schemas["NextCard"]!["properties"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));

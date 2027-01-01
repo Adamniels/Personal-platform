@@ -5,6 +5,10 @@ using System.Text.Json.Nodes;
 using DevFlow.Setup;
 using DevFlow.Tests;
 
+// The login's test is named as the card that asked for it names it, #725, rather than in Dev flow's
+// own PascalCase, so the card's acceptance finds it by name.
+#pragma warning disable CA1707
+
 namespace DevFlow.Worker.Tests;
 
 /// <summary>
@@ -185,8 +189,8 @@ public sealed class ProjectFileTests
             .Order(StringComparer.Ordinal);
 
         Assert.Equal(fields, properties);
-        // check_paths and pictures are the fields that may be left out, absent being none.
-        Assert.Equal(fields.Where(field => field is not ("check_paths" or "pictures")), required);
+        // check_paths, pictures and login are the fields that may be left out, absent being none.
+        Assert.Equal(fields.Where(field => field is not ("check_paths" or "pictures" or "login")), required);
         Assert.False((bool)schema["additionalProperties"]!);
         Assert.Equal("object", (string)schema["type"]!);
         Assert.Equal(ProjectFile.Version1, (int)schema["properties"]!["version"]!["const"]!);
@@ -201,10 +205,57 @@ public sealed class ProjectFileTests
             var type = (string)schema["properties"]![JsonNamingPolicy.SnakeCaseLower.ConvertName(parameter.Name!)]!["type"]!;
             var expected = parameter.ParameterType == typeof(int) ? "integer"
                 : parameter.ParameterType == typeof(IReadOnlyList<string>) ? "array"
+                : parameter.ParameterType == typeof(ProjectLogin) ? "object"
                 : "string";
             Assert.Equal(expected, type);
         }
 
         Assert.NotNull(typeof(ProjectFile).GetMethod(nameof(ProjectFile.TryRead), BindingFlags.Public | BindingFlags.Static));
+    }
+
+    /// <summary><c>login</c>, the made up account a project's start creates when <c>DEVFLOW=1</c>,
+    /// which a copy is tried with: absent is none, so every file from before it reads as it did; an
+    /// object of a user and a password, each 1 to 200 characters, reads; anything else is refused
+    /// naming it. The schema says the same.</summary>
+    [Fact]
+    public void The_login_of_a_project_is_read_and_optional()
+    {
+        Assert.True(ProjectFile.TryRead(Valid, out var file, out var error), error);
+        Assert.Null(file.Login);
+
+        Assert.True(ProjectFile.TryRead("""{"version": 1, "check": "c", "start": "s", "url": "", "login": {"user": "maja@example.com", "password": "try-it-out"}}""", out file, out error), error);
+        Assert.Equal(new ProjectLogin("maja@example.com", "try-it-out"), file.Login);
+        Assert.Equal(new ProjectFile(1, "c", "s", "", [], Login: new ProjectLogin("maja@example.com", "try-it-out")), file);
+        Assert.NotEqual(new ProjectFile(1, "c", "s", "", []), file);
+        var longest = new string('a', ProjectFile.MostLogin);
+        Assert.True(ProjectFile.TryRead($$$"""{"version": 1, "check": "c", "start": "s", "url": "", "login": {"user": "{{{longest}}}", "password": "{{{longest}}}"}}""", out _, out error), error);
+
+        foreach (var login in new[]
+        {
+            "null", "\"maja\"", "[]", "{}",
+            """{"user": "maja"}""",
+            """{"password": "p"}""",
+            """{"user": "", "password": "p"}""",
+            """{"user": "maja", "password": ""}""",
+            """{"user": 1, "password": "p"}""",
+            $$"""{"user": "{{longest}}a", "password": "p"}""",
+            """{"user": "maja", "password": "p", "role": "admin"}""",
+        })
+        {
+            var json = $$"""{"version": 1, "check": "c", "start": "s", "url": "", "login": {{login}}}""";
+            Assert.False(ProjectFile.TryRead(json, out var refused, out var why), $"{json} was read as {refused}");
+            Assert.StartsWith("login must be", why, StringComparison.Ordinal);
+        }
+
+        var schema = JsonNode.Parse(File.ReadAllText(Repository.Path("contracts", "devflow", "project.schema.json")))!["properties"]!["login"]!;
+        Assert.Equal("object", (string)schema["type"]!);
+        Assert.False((bool)schema["additionalProperties"]!);
+        Assert.Equal(["user", "password"], schema["required"]!.AsArray().Select(name => (string)name!));
+        foreach (var field in new[] { "user", "password" })
+        {
+            Assert.Equal("string", (string)schema["properties"]![field]!["type"]!);
+            Assert.Equal(1, (int)schema["properties"]![field]!["minLength"]!);
+            Assert.Equal(ProjectFile.MostLogin, (int)schema["properties"]![field]!["maxLength"]!);
+        }
     }
 }

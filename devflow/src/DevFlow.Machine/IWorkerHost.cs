@@ -24,6 +24,17 @@ internal sealed record HostedWorker(Guid Slot, string Name, string State, string
     public bool Dead => State is "exited" or "dead" or "restarting" or "created";
 }
 
+/// <summary>A Tailscale node the host runs beside a copy, as its labels say.</summary>
+/// <param name="Slot">The copy's try slot.</param>
+/// <param name="Name">Its name on the host.</param>
+/// <param name="State">The host's state of it.</param>
+internal sealed record HostedNode(Guid Slot, string Name, string State)
+{
+    /// <summary>Whether it stopped, or keeps failing: exited, dead, restarting, or created and
+    /// never started.</summary>
+    public bool Dead => State is "exited" or "dead" or "restarting" or "created";
+}
+
 /// <summary>What starting a slot's worker came to.</summary>
 internal abstract record StartOutcome
 {
@@ -112,6 +123,31 @@ internal interface IWorkerHost
     /// <summary>Removes <paramref name="worker"/>, running or not. Throws
     /// <see cref="HostFailedException"/> when it could not.</summary>
     Task Remove(HostedWorker worker, CancellationToken cancellationToken);
+
+    /// <summary>Every Tailscale node this program started beside a copy and that is still there,
+    /// running or not. Throws <see cref="HostFailedException"/> when the host cannot say.</summary>
+    Task<IReadOnlyList<HostedNode>> Nodes(CancellationToken cancellationToken);
+
+    /// <summary>Starts the Tailscale node beside the worker of the try slot <paramref name="slot"/>,
+    /// with <paramref name="key"/>, the key and the url it serves. Never throws for the host: a
+    /// failure is a <see cref="StartOutcome.Problem"/>.</summary>
+    Task<StartOutcome> StartNode(MachineSlot slot, TailscaleKeyAnswer key, CancellationToken cancellationToken);
+
+    /// <summary>The address <paramref name="node"/> answers, once it has a name; null before, and
+    /// when it cannot be asked.</summary>
+    Task<string?> NodeAddress(HostedNode node, CancellationToken cancellationToken);
+
+    /// <summary>Whether <paramref name="copy"/>'s container started after <paramref name="node"/>
+    /// did, so the node is in the network the copy had before, where nothing answers now; false
+    /// when the host cannot say.</summary>
+    Task<bool> NodeBehind(HostedNode node, HostedWorker copy, CancellationToken cancellationToken);
+
+    /// <summary>The last lines <paramref name="node"/> wrote, as they are; empty when none.</summary>
+    Task<string> NodeLines(HostedNode node, CancellationToken cancellationToken);
+
+    /// <summary>Removes <paramref name="node"/>, running or not, and never its state's volume. Throws
+    /// <see cref="HostFailedException"/> when it could not.</summary>
+    Task RemoveNode(HostedNode node, CancellationToken cancellationToken);
 }
 
 /// <summary>Where the program reports that a trial's image failed to build: Dev flow's
@@ -121,6 +157,16 @@ internal interface ITrialReports
     /// <summary>Reports that the image of <paramref name="trialId"/> failed to build, for
     /// <paramref name="output"/>. Never throws for Dev flow being away.</summary>
     Task<Answer> TrialBuildFailed(Guid trialId, string output, CancellationToken cancellationToken);
+
+    /// <summary>Reports that the Tailscale node beside the copy <paramref name="copyId"/> failed, for
+    /// <paramref name="reason"/>, at <see cref="MachineApi.CopyNodeFailedPath"/>. Never throws for Dev
+    /// flow being away.</summary>
+    Task<Answer> CopyNodeFailed(Guid copyId, string reason, CancellationToken cancellationToken);
+
+    /// <summary>Reports that the image of the copy <paramref name="copyId"/> failed to build, for
+    /// <paramref name="output"/>, at <see cref="MachineApi.CopyBuildFailedPath"/>. Never throws for
+    /// Dev flow being away.</summary>
+    Task<Answer> CopyBuildFailed(Guid copyId, string output, CancellationToken cancellationToken);
 }
 
 /// <summary>Where the program gets a slot's key, each time it starts the slot's worker: Dev flow's
@@ -130,4 +176,9 @@ internal interface ISlotKeys
     /// <summary>A new key for <paramref name="slotId"/>, answered as a
     /// <see cref="SlotKeyAnswer"/>, which replaces the slot's last.</summary>
     Task<Answer> NewKey(Guid slotId, CancellationToken cancellationToken);
+
+    /// <summary>The Tailscale key for the node beside the copy on the try slot
+    /// <paramref name="slotId"/>, at <see cref="MachineApi.SlotTailscalePath"/>, answered as a
+    /// <see cref="TailscaleKeyAnswer"/>; <c>409</c> when the owner gave none.</summary>
+    Task<Answer> TailscaleKey(Guid slotId, CancellationToken cancellationToken);
 }

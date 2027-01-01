@@ -19,6 +19,8 @@ import {
 import { App } from "./app";
 import { fakeEvents } from "./events.testing";
 import {
+	KEEP_FREE,
+	KEEP_FREE_RANGE,
 	type Machine,
 	type MachineEnrollment,
 	type MachinesApi,
@@ -63,6 +65,7 @@ function machines(): Machine[] {
 			docker: "running",
 			docker_memory_bytes: 8 * GIB,
 			memory_placed_gb: 0,
+			keep_free_gb: 2,
 			online: true,
 			last_seen_at: "2026-11-28T12:00:00+00:00",
 			program_current: true,
@@ -77,6 +80,7 @@ function machines(): Machine[] {
 			docker: "Cannot connect to the Docker daemon",
 			docker_memory_bytes: null,
 			memory_placed_gb: 0,
+			keep_free_gb: 2,
 			online: false,
 			last_seen_at: "2026-11-27T09:30:00+00:00",
 			program_current: true,
@@ -99,6 +103,7 @@ function api(overrides: Partial<MachinesApi> = {}): MachinesApi {
 		loadMachines: () => Promise.resolve(machines()),
 		newEnrollment: () => Promise.resolve(enrollment()),
 		removeMachine: () => Promise.resolve(),
+		saveKeepFree: (_id: string, gb: number) => Promise.resolve(gb),
 		...overrides,
 	};
 }
@@ -116,6 +121,7 @@ function open(path: string, machinesApi: MachinesApi) {
 				loadRunning: () => new Promise(() => {}),
 				stopRun: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				openEvents: fakeEvents().open,
 			}}
 			pauses={{
@@ -280,6 +286,38 @@ describe("Machines", () => {
 		);
 	});
 
+	test("saves what a machine keeps free for other things", async () => {
+		const saveKeepFree = vi.fn((_id: string, gb: number) =>
+			Promise.resolve(gb),
+		);
+		open("/devflow/machines", api({ saveKeepFree }));
+		const list = await screen.findByRole("list", { name: "Machines" });
+		const [, field] = within(list).getAllByLabelText(KEEP_FREE) as [
+			HTMLInputElement,
+			HTMLInputElement,
+		];
+		expect(field.value).toBe("2");
+
+		// Left empty, nothing is sent and it says why.
+		fireEvent.change(field, { target: { value: "" } });
+		const [, row] = within(list).getAllByRole("listitem") as [
+			HTMLElement,
+			HTMLElement,
+		];
+		fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+		expect(await within(row).findByRole("alert")).toHaveProperty(
+			"textContent",
+			KEEP_FREE_RANGE,
+		);
+		expect(saveKeepFree).not.toHaveBeenCalled();
+
+		fireEvent.change(field, { target: { value: "4" } });
+		await act(async () => {
+			fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+		});
+		expect(saveKeepFree).toHaveBeenCalledWith(BOX, 4);
+	});
+
 	test("a machine says how much of its memory workers use", async () => {
 		const [mini, box] = machines() as [Machine, Machine];
 		open(
@@ -302,6 +340,7 @@ describe("Machines", () => {
 							id: "0190a8f0-0000-7000-8000-0000000000d4",
 							name: "spare",
 							memory_placed_gb: 0,
+							keep_free_gb: 2,
 						},
 					]),
 			}),

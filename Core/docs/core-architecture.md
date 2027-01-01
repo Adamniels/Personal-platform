@@ -1028,6 +1028,15 @@ the notifications service.
 
 ---
 
+## Made up data on the front page
+
+A copy of the platform, which Dev flow starts with `DEVFLOW=1` to try a feature or take its
+pictures, holds only the made up data `demo/seed` fills it with, see `demo/README.md`. The core reads
+`DEVFLOW` once at start, `AppState::made_up`, and with `1` Home says so in one line under its title,
+"Made up data", the only place anything says it; without it, as on the hosted copy and in the end to
+end stack, it says nothing. It is no setting of the core's own, since it is the copy's start that
+sets it, for every service.
+
 ## Libraries the core is built on
 
 **axum for HTTP**, on tokio. Chosen because it is built on tower rather than its own middleware

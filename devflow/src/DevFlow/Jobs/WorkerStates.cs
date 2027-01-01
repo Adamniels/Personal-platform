@@ -79,6 +79,10 @@ public static class WorkerReasons
 
     /// <summary>A problem: its machine could not start it.</summary>
     public const string NotStarted = "not_started";
+
+    /// <summary>Its place is lent to the owner's copy of a feature, <c>title</c>, which closes by
+    /// itself <c>until</c>, null before it is up.</summary>
+    public const string Trying = "trying";
 }
 
 /// <summary>What a working worker does to its card, as names: as Running now's <c>stateOf</c> says
@@ -92,6 +96,9 @@ public static class WorkerDoings
     public const string Fixing = "fixing";
     public const string JoiningChanges = "joining_changes";
 
+    /// <summary>A copy's worker running the owner's copy of a feature, its title the feature's.</summary>
+    public const string Trying = "trying";
+
     /// <summary>What a run of <paramref name="kind"/> does, <c>checking</c> once its check runs.</summary>
     public static string Of(string kind, bool checking) => checking ? Checking : kind switch
     {
@@ -100,6 +107,7 @@ public static class WorkerDoings
         Protocol.Job.Review or Protocol.Job.FeatureReview or "setup_review" => Reviewing,
         Protocol.Job.Conflict => JoiningChanges,
         Protocol.Job.RecipeCheck or Protocol.Job.Recheck => Checking,
+        Protocol.Job.Try => Trying,
         _ => Building,
     };
 }
@@ -109,7 +117,7 @@ public static class WorkerDoings
 /// <param name="Reason">One of <see cref="WorkerReasons"/> for a worker on hold or with a problem,
 /// null otherwise.</param>
 /// <param name="Doing">For a working one, one of <see cref="WorkerDoings"/>; null otherwise.</param>
-/// <param name="Title">For a working one, its card's or feature's title, null for a check or a
+/// <param name="Title">For a working one, its card's or feature's title, its copy's feature's for a copy's worker, null for a check or a
 /// setup's run; for a free one, the title of the project's first item that waits for the owner, or
 /// null; null otherwise.</param>
 /// <param name="Feature">For a working one on a card of a feature, the feature's title; null
@@ -141,7 +149,12 @@ public sealed record WorkerFacts(DateTimeOffset LastSeen, string? Rebuild, RunFa
 /// <param name="State">How its machine last reported it, one of
 /// <see cref="Protocol.SlotStates"/>, null before it did.</param>
 /// <param name="Worker">The worker that said hello in it last, or null.</param>
-public sealed record SlotFacts(string? State, WorkerFacts? Worker);
+/// <param name="Lent">The copy its place is lent to, or null.</param>
+public sealed record SlotFacts(string? State, WorkerFacts? Worker, LentFacts? Lent = null);
+
+/// <summary>The copy a worker slot is lent to: its feature's title, and when it closes by itself,
+/// in the user's zone's offset, null before it is up.</summary>
+public sealed record LentFacts(string Feature, DateTimeOffset? Until);
 
 /// <summary>A slot of a project and its worker's state.</summary>
 /// <param name="SlotId">The slot.</param>
@@ -150,8 +163,9 @@ public sealed record SlotFacts(string? State, WorkerFacts? Worker);
 /// <param name="WorkerId">The worker that said hello in it last, or null.</param>
 /// <param name="Doing">Its state.</param>
 /// <param name="RunId">The run it holds under way, or null.</param>
+/// <param name="Lent">Whether its place is lent to a copy, so it is not wanted and still shown.</param>
 /// <param name="LastSeen">When that worker last said hello or asked for work, null with none.</param>
-public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId, DateTimeOffset? LastSeen = null);
+public sealed record SlotDoing(Guid SlotId, string Kind, bool Wanted, Guid? WorkerId, WorkerDoing Doing, Guid? RunId, bool Lent = false, DateTimeOffset? LastSeen = null);
 
 /// <summary>A project's workers' states.</summary>
 /// <param name="ProjectId">The project.</param>
@@ -186,6 +200,13 @@ public static class WorkerStates
         if (slot.Worker?.Run is { } run)
         {
             return new WorkerDoing(WorkerStateNames.Working, Doing: WorkerDoings.Of(run.Kind, run.Checking), Title: run.Title, Feature: run.FeatureTitle, Since: run.StartedAt);
+        }
+
+        // Lent to a copy, it finishes its run first, and is on hold for the copy after, also once
+        // its machine removed it.
+        if (slot.Lent is { } lent)
+        {
+            return new WorkerDoing(WorkerStateNames.OnHold, WorkerReasons.Trying, Title: lent.Feature, Until: lent.Until);
         }
 
         if (slot.State == Protocol.SlotStates.Failed)
@@ -327,7 +348,8 @@ public static class WorkerStates
                         ? new RunFacts(kind, slot.RunChecking ?? false, slot.RunTitle, slot.RunFeatureTitle, Zoned(slot.RunStartedAt!.Value))
                         : null;
                     var worker = slot.LastSeenAt is { } seen ? new WorkerFacts(Zoned(seen), slot.Rebuild, run) : null;
-                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker), now), slot.RunId, worker?.LastSeen);
+                    var lent = slot.LentFor is { } feature ? new LentFacts(feature, slot.LentUntil is { } until ? Zoned(until) : null) : null;
+                    return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(facts, new SlotFacts(slot.State, worker, lent), now), slot.RunId, lent is not null, worker?.LastSeen);
                 })
                 .ToList();
             all.Add(new ProjectWorkers(project.Id, project.Name, project.Next, own));
@@ -361,7 +383,8 @@ public static class WorkerStates
                             ? new RunFacts(kind, slot.RunChecking ?? false, null, null, GitHubLink.Utc(slot.RunStartedAt!.Value))
                             : null;
                         var worker = seen is { } last ? new WorkerFacts(last, slot.Rebuild, run) : null;
-                        return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(unheld, new SlotFacts(slot.State, worker), now), slot.RunId, seen);
+                        var lent = slot.LentFor is { } feature ? new LentFacts(feature, slot.LentUntil is { } until ? GitHubLink.Utc(until) : null) : null;
+                        return new SlotDoing(slot.SlotId, slot.Kind, slot.Wanted, slot.WorkerId, Of(unheld, new SlotFacts(slot.State, worker, lent), now), slot.RunId, lent is not null, seen);
                     }),
                     now));
     }
@@ -374,7 +397,8 @@ public static class WorkerStates
             SELECT s.project_id AS ProjectId, s.id AS SlotId, s.kind AS Kind, s.wanted AS Wanted, s.state AS State,
                    w.id AS WorkerId, w.last_seen_at AS LastSeenAt, w.rebuild AS Rebuild,
                    r.id AS RunId, r.kind AS RunKind, r.checking_at IS NOT NULL AS RunChecking, r.started_at AS RunStartedAt,
-                   coalesce(c.title, f.title) AS RunTitle, cf.title AS RunFeatureTitle
+                   coalesce(c.title, f.title, tf.picked_title, tf.title) AS RunTitle, cf.title AS RunFeatureTitle,
+                   lent.feature_title AS LentFor, lent.close_at AS LentUntil
             FROM worker_slots s
             JOIN machines m ON m.id = s.machine_id
             JOIN projects p ON p.id = s.project_id
@@ -391,6 +415,9 @@ public static class WorkerStates
             LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
             LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
             LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
+            LEFT JOIN copies tc ON tc.project_id = r.project_id AND tc.id = r.copy_id
+            LEFT JOIN features tf ON tf.project_id = tc.project_id AND tf.id = tc.feature_id
+            LEFT JOIN LATERAL {Placements.WorkerSlots.LentSql} lent ON true
             WHERE @only::uuid IS NULL OR s.project_id = @only
             ORDER BY m.first_seen_at, m.id, s.kind, s.number
             """,
@@ -429,5 +456,9 @@ public static class WorkerStates
         public string? RunTitle { get; init; }
 
         public string? RunFeatureTitle { get; init; }
+
+        public string? LentFor { get; init; }
+
+        public DateTime? LentUntil { get; init; }
     }
 }

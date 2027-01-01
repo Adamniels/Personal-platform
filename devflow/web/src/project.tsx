@@ -111,7 +111,9 @@ const placeLine = (machine: string, kind: string, number: number) =>
 		? `On ${machine}, the setup worker`
 		: kind === "trial"
 			? `On ${machine}, the worker trying a recipe`
-			: `On ${machine}, worker ${number}`;
+			: kind === "try"
+				? `On ${machine}, your copy of a feature`
+				: `On ${machine}, worker ${number}`;
 
 /** Where a worker runs: its machine, and its slot there. */
 export const slotLine = (worker: Worker) =>
@@ -1402,6 +1404,7 @@ const DOINGS: Record<string, string> = {
 	reviewing: "Reviewing",
 	fixing: "Fixing",
 	joining_changes: "Joining changes",
+	trying: "Trying",
 };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -1499,6 +1502,20 @@ export function workerState(
 							: "Not heard from yet",
 			};
 		default: {
+			// Its place lent to your copy of a feature, until the copy closes.
+			if (doing.reason === "trying")
+				return {
+					word: "On hold",
+					tone: "idle",
+					why: [
+						doing.title
+							? `You are trying ${doing.title}`
+							: "You are trying a feature",
+						doing.until
+							? `Closes by itself ${wallClock(doing.until, now)}`
+							: "Until you close it",
+					].join(". "),
+				};
 			// Built again, its machine says why: a new recipe or base image.
 			if (doing.reason === "rebuild" && worker.rebuild)
 				return {

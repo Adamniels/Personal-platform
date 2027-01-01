@@ -31,6 +31,7 @@ public sealed class AgentLevelTests
     /// <summary>Every route open to an agent token, each at <c>read</c>, by method and pattern.</summary>
     public static readonly IReadOnlyList<string> ReadRoutes =
     [
+        "GET /devflow/api/copy",
         "GET /devflow/api/paused",
         // The projects group's own route, as routing writes it.
         "GET /devflow/api/projects/",

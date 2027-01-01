@@ -54,6 +54,11 @@ import {
 } from "./sections";
 import type { ProjectSettings } from "./settings";
 import { loadStatus as readStatus, type Status, useStatus } from "./status";
+import {
+	TailscaleKey,
+	type TailscaleKeyApi,
+	type TailscaleKeyStatus,
+} from "./tailscale-key";
 import { type Period, Usage, type UsageApi } from "./usage";
 import { useWaiting, Waiting, type WaitingApi } from "./waiting";
 
@@ -75,6 +80,9 @@ export type AppProps = {
 	 * default; a test passes its own. */
 	claudeLogin?: ClaudeLoginApi;
 	apiKey?: ApiKeyApi;
+	/** How the Tailscale key is read, given and removed, the service's by
+	 * default; a test passes its own. */
+	tailscale?: TailscaleKeyApi;
 	/** How what waits is read and refreshed, the service's by default; a test
 	 * passes its own. */
 	waiting?: WaitingApi;
@@ -426,6 +434,18 @@ const featureApi: FeatureApi = {
 			{ comment },
 		);
 	},
+	askForCopy: async (project, number) => {
+		await client.send(
+			"POST",
+			`/projects/${encodeURIComponent(project)}/features/${number}/copy`,
+		);
+	},
+	closeCopy: async () => {
+		await client.send("DELETE", "/copy");
+	},
+	giveMoreTime: async () => {
+		await client.send("POST", "/copy/more-time");
+	},
 };
 
 /** A feature's decision answered, through Dev flow's API, as the caller,
@@ -466,6 +486,17 @@ const apiKeyApi: ApiKeyApi = {
 	},
 };
 
+/** The Tailscale key, through Dev flow's API. The key is sent, never read
+ * back. */
+const tailscaleApi: TailscaleKeyApi = {
+	loadTailscale: () => client.get("/tailscale-key"),
+	saveTailscale: (key) =>
+		client.send<TailscaleKeyStatus>("PUT", "/tailscale-key", { key }),
+	removeTailscale: async () => {
+		await client.send("DELETE", "/tailscale-key");
+	},
+};
+
 /** What waits, through Dev flow's API. */
 const waitingApi: WaitingApi = {
 	loadWaiting: () => client.get("/waiting"),
@@ -499,6 +530,14 @@ const machinesApi: MachinesApi = {
 	removeMachine: async (id) => {
 		await client.send("DELETE", `/machines/${encodeURIComponent(id)}`);
 	},
+	saveKeepFree: async (id, gb) =>
+		(
+			await client.send<components["schemas"]["KeepFreeRequest"]>(
+				"PUT",
+				`/machines/${encodeURIComponent(id)}/keep-free`,
+				{ keep_free_gb: gb },
+			)
+		).keep_free_gb ?? gb,
 };
 
 /** Running now, through Dev flow's API and its streams. */
@@ -512,6 +551,9 @@ const runningApi: RunningApi = {
 		);
 	},
 	openEvents,
+	closeCopy: async () => {
+		await client.send("DELETE", "/copy");
+	},
 };
 
 /** Acting on what waits, through Dev flow's API, as the caller. */
@@ -574,6 +616,7 @@ function Frame({
 	project = projectApi,
 	claudeLogin = claudeLoginApi,
 	apiKey = apiKeyApi,
+	tailscale = tailscaleApi,
 	waiting = waitingApi,
 	actions = actionsApi,
 	card = cardApi,
@@ -721,6 +764,7 @@ function Frame({
 							/>
 							<ClaudeLogin {...claudeLogin} />
 							<ApiKey {...apiKey} />
+							<TailscaleKey {...tailscale} />
 						</section>
 						<Projects
 							linked={status?.github.state === "linked"}

@@ -34,6 +34,11 @@ public interface ICodeHost
     /// <summary>The check runs on a commit, the latest of each name and app.</summary>
     Task<CodeHostResult<IReadOnlyList<CheckRun>>> CheckRuns(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
 
+    /// <summary>The commit with the full id <paramref name="commit"/>: its title, the first line of
+    /// its message, and when it was committed. Not found for a commit the repository does not
+    /// hold.</summary>
+    Task<CodeHostResult<CommitSummary>> Commit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken);
+
     /// <summary>A file's bytes on a branch.</summary>
     Task<CodeHostResult<byte[]>> File(Guid userId, Repository repository, string path, string branch, CancellationToken cancellationToken);
 
@@ -105,6 +110,14 @@ public interface ICodeHost
     /// <c>.github/workflows/</c>. Not found when there is no such repository or commit.
     /// </summary>
     Task<CodeHostResult<IReadOnlyList<string>>> ChangedFiles(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How many commits <paramref name="head"/> has that <paramref name="from"/> does not, both full
+    /// commit ids, as the host compares them, <c>from...head</c>: how far a branch has moved on from
+    /// a commit it was at. Read as the app, for a copy of a feature whose branch has moved on. Not
+    /// found when there is no such repository or commit.
+    /// </summary>
+    Task<CodeHostResult<int>> Ahead(Guid userId, Repository repository, string from, string head, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether <paramref name="head"/> holds <paramref name="commit"/>, both full commit ids: the

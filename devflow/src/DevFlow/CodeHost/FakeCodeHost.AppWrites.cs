@@ -356,6 +356,30 @@ public sealed partial class FakeCodeHost : IDisposable
         }
     }
 
+    /// <summary>As GitHub reads a commit: unavailable when the account says so, not found for a
+    /// repository the world does not hold or a commit its git repository does not; otherwise its
+    /// subject and its committer's date, from git.</summary>
+    public async Task<CodeHostResult<CommitSummary>> Commit(Guid userId, Repository repository, string commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var account = Of(userId);
+        if (account.Unavailable)
+        {
+            return new CodeHostResult<CommitSummary>.Unavailable(RetryAt: null);
+        }
+
+        if (Find(account.World, repository) is null || !await HasCommit(userId, repository, commit, cancellationToken))
+        {
+            return new CodeHostResult<CommitSummary>.NotFound();
+        }
+
+        var (exit, output) = await Git(cancellationToken, "--git-dir", GitPath(userId, repository), "log", "-1", "--format=%cI%n%s", commit);
+        var lines = output.Split('\n', 2);
+        return exit == 0 && lines.Length == 2 && DateTimeOffset.TryParse(lines[0], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at)
+            ? new CodeHostResult<CommitSummary>.Found(new CommitSummary(lines[1].Trim(), at))
+            : new CodeHostResult<CommitSummary>.Unavailable(RetryAt: null);
+    }
+
     /// <summary>The paths <paramref name="head"/> changed since its merge base with
     /// <paramref name="from"/>, both commits its git repository holds, sorted; null when git
     /// fails.</summary>

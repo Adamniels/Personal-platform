@@ -1,0 +1,50 @@
+{
+  "about": "Review: three decks of cards on real subjects. grades are given in order as the seed runs, Again 1, Hard 2, Good 3, Easy 4: a card with none is new and due now, one ending on Again comes back within minutes, and the rest come back days later.",
+  "decks": [
+    {
+      "name": "Compilers",
+      "cards": [
+        {"front": "What does a lexer produce from source text?", "back": "A stream of tokens, each a kind such as identifier or number with the text it was read from.", "topics": ["compilers", "parsing"], "grades": [3, 3, 3]},
+        {"front": "What makes a grammar LL(1)?", "back": "For each nonterminal, one token of lookahead always decides which production to use: the FIRST sets of its alternatives are disjoint, and FOLLOW decides an empty one.", "topics": ["parsing"], "grades": [3, 3]},
+        {"front": "Why is left recursion a problem for a recursive descent parser?", "back": "The function for the rule calls itself before consuming any token, so it never returns. Rewrite the rule with iteration or right recursion.", "topics": ["parsing"], "grades": [4]},
+        {"front": "What is an abstract syntax tree?", "back": "A tree of the program's structure with the punctuation of the concrete syntax left out: one node per construct, its children its parts.", "topics": ["compilers"], "grades": [3, 3, 4]},
+        {"front": "What does SSA form guarantee?", "back": "Every variable is assigned exactly once, so each use has exactly one definition; phi functions merge values where control flow joins.", "topics": ["compilers"], "grades": [1]},
+        {"front": "Where is a phi function placed?", "back": "At the dominance frontier of each block that assigns the variable.", "topics": ["compilers"], "grades": []},
+        {"front": "What is a basic block?", "back": "A straight run of instructions with one entry at the top and one exit at the bottom: no jump into its middle and none out of it but the last.", "topics": ["compilers"], "grades": [3, 3]},
+        {"front": "What does register allocation by graph colouring colour?", "back": "The interference graph: one node per variable, an edge between two that are live at the same time, and one colour per machine register.", "topics": ["register-allocation"], "grades": [2]},
+        {"front": "What is spilling?", "back": "Keeping a variable in memory instead of a register when the graph cannot be coloured with the registers there are, loading it before each use.", "topics": ["register-allocation"], "grades": []},
+        {"front": "What does constant folding do?", "back": "Evaluates expressions whose operands are known at compile time, so 2 * 60 becomes 120 in the output.", "topics": ["compilers"], "grades": [4, 3]},
+        {"front": "What is a stack machine's instruction for a + b?", "back": "push a, push b, add: the add pops both operands and pushes the sum.", "topics": ["compilers"], "grades": []}
+      ]
+    },
+    {
+      "name": "Computer networks",
+      "cards": [
+        {"front": "How many addresses does a /26 IPv4 network hold?", "back": "64, of which 62 can be given to hosts: the first is the network and the last the broadcast address.", "topics": ["computer-networks"], "grades": [3, 3, 3]},
+        {"front": "What are the three packets of TCP's handshake?", "back": "SYN from the client, SYN-ACK from the server, ACK from the client.", "topics": ["tcp"], "grades": [4]},
+        {"front": "What does TCP's slow start do to the congestion window?", "back": "Doubles it each round trip, from one or a few segments, until it reaches the slow start threshold or a loss.", "topics": ["tcp"], "grades": [1, 3]},
+        {"front": "What is the TIME_WAIT state for?", "back": "It keeps a closed connection's ports reserved for twice the maximum segment lifetime, so late packets of the old connection are not taken for a new one.", "topics": ["tcp"], "grades": []},
+        {"front": "What does a DNS resolver do with a CNAME answer?", "back": "Looks up the name the CNAME points to and answers with that name's records.", "topics": ["dns"], "grades": [3, 3]},
+        {"front": "What is a DNS record's TTL?", "back": "How many seconds a resolver may keep the answer before asking again.", "topics": ["dns"], "grades": [4, 4]},
+        {"front": "What does ARP map?", "back": "An IPv4 address on the local network to the MAC address of the interface that has it.", "topics": ["computer-networks"], "grades": [2, 3]},
+        {"front": "Why does UDP suit DNS queries?", "back": "A query and its answer usually fit in one datagram each, so a handshake would double the time for nothing; a lost one is simply asked again.", "topics": ["dns", "computer-networks"], "grades": []},
+        {"front": "What does NAT rewrite on an outgoing packet?", "back": "Its source address, and usually its source port, to the router's public ones, keeping a table to send the answer back.", "topics": ["computer-networks"], "grades": [1]},
+        {"front": "What is the MTU?", "back": "The largest packet a link carries in one frame: 1500 bytes on most Ethernet.", "topics": ["computer-networks"], "grades": [3]}
+      ]
+    },
+    {
+      "name": "Swedish history",
+      "cards": [
+        {"front": "When did Gustav Vasa become king of Sweden?", "back": "6 June 1523, which is why Sweden's national day is 6 June.", "topics": ["swedish-history"], "grades": [4, 4]},
+        {"front": "What was the Kalmar Union?", "back": "The union of Denmark, Norway and Sweden under one monarch, from 1397 until Sweden left it in 1523.", "topics": ["swedish-history"], "grades": [3, 3]},
+        {"front": "Why did the Vasa sink in 1628?", "back": "It was top heavy: too little ballast for its two gun decks, so a gust heeled it over and water came in through the open gun ports, minutes into its maiden voyage.", "topics": ["swedish-history"], "grades": [3, 3, 3]},
+        {"front": "Which battle in 1632 killed Gustavus Adolphus?", "back": "The Battle of Lützen, in the Thirty Years' War, which Sweden won.", "topics": ["swedish-history"], "grades": [1]},
+        {"front": "What did the Peace of Westphalia in 1648 give Sweden?", "back": "Western Pomerania, Wismar and Bremen-Verden, and a seat in the Imperial Diet.", "topics": ["swedish-history"], "grades": []},
+        {"front": "What did the Treaty of Roskilde in 1658 give Sweden?", "back": "Skåne, Blekinge, Halland and Bohuslän from Denmark-Norway, the borders of southern Sweden today.", "topics": ["swedish-history"], "grades": [2]},
+        {"front": "Who lost the Battle of Poltava in 1709?", "back": "Charles XII of Sweden, to Peter the Great of Russia; it ended Sweden's time as a great power.", "topics": ["swedish-history"], "grades": [3]},
+        {"front": "When did the Great Northern War end, and by which treaty?", "back": "1721, by the Treaty of Nystad, ceding Livonia, Estonia, Ingria and part of Karelia to Russia.", "topics": ["swedish-history"], "grades": []},
+        {"front": "What was the Age of Liberty?", "back": "1719 to 1772, when the Riksdag ruled and the crown was weak, ended by Gustav III's coup.", "topics": ["swedish-history"], "grades": [3, 2]}
+      ]
+    }
+  ]
+}

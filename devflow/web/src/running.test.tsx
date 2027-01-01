@@ -12,6 +12,7 @@ import { navigate } from "./address";
 import { App } from "./app";
 import { fakeEvents } from "./events.testing";
 import type { NextCard, RunningApi, RunningList, RunningRun } from "./running";
+import { featurePath } from "./sections";
 import { amount } from "./tokens";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -138,6 +139,7 @@ function openRunning(
 	first: RunningList | RunningApi["loadRunning"],
 	stopRun: RunningApi["stopRun"] = () => Promise.resolve(),
 	runNow: RunningApi["runNow"] = () => Promise.resolve(),
+	closeCopy: RunningApi["closeCopy"] = () => Promise.resolve(),
 ) {
 	window.history.pushState(null, "", "/devflow/running");
 	const events = fakeEvents();
@@ -147,6 +149,7 @@ function openRunning(
 			typeof first === "function" ? first : () => Promise.resolve(first),
 		stopRun,
 		runNow,
+		closeCopy,
 		openEvents: events.open,
 	};
 	render(
@@ -165,6 +168,7 @@ function openRunning(
 				loadMachines: () => new Promise(() => {}),
 				newEnrollment: () => new Promise(() => {}),
 				removeMachine: () => Promise.resolve(),
+				saveKeepFree: (_id: string, gb: number) => Promise.resolve(gb),
 			}}
 			now={() => clock.now}
 		/>,
@@ -199,6 +203,59 @@ function dark(reason: string): RunningList {
 }
 
 describe("Running now", () => {
+	test("a copy is a row of its own, with its link and Close it, counted in no busy worker", async () => {
+		const closeCopy = vi.fn(() => Promise.resolve());
+		const copy = {
+			project_id: "11111111-1111-1111-1111-111111111111",
+			project: "Personal-platform",
+			feature: 721,
+			feature_title: "Try a feature before it is merged",
+			state: "up",
+			address: "https://try.tail1234.ts.net/devflow",
+		};
+		openRunning({ ...list([]), copy }, undefined, undefined, closeCopy);
+		const row = await screen.findByRole("article", {
+			name: "You are trying Try a feature before it is merged",
+		});
+		expect(
+			within(row)
+				.getByRole("link", { name: "Open Try a feature before it is merged" })
+				.getAttribute("href"),
+		).toBe("https://try.tail1234.ts.net/devflow");
+		expect(
+			within(row)
+				.getByRole("link", { name: "Open the feature" })
+				.getAttribute("href"),
+		).toBe(featurePath(copy.project_id, 721));
+		// No run is under way: the copy is no busy worker.
+		expect(screen.getByText("Nothing is running")).toBeTruthy();
+		fireEvent.click(within(row).getByRole("button", { name: "Close it" }));
+		await waitFor(() => expect(closeCopy).toHaveBeenCalled());
+	});
+
+	test("a copy on its way up has no link to open yet", async () => {
+		openRunning({
+			...list([]),
+			copy: {
+				project_id: "11111111-1111-1111-1111-111111111111",
+				project: "Personal-platform",
+				feature: 721,
+				feature_title: "Try a feature before it is merged",
+				state: "building",
+				address: null,
+			},
+		});
+		const row = await screen.findByRole("article", {
+			name: "You are trying Try a feature before it is merged",
+		});
+		expect(within(row).getByText("Building")).toBeTruthy();
+		expect(
+			within(row).queryByRole("link", {
+				name: "Open Try a feature before it is merged",
+			}),
+		).toBeNull();
+	});
+
 	test("a run says its card, what is done to it and for how long", async () => {
 		const { events, clock } = openRunning(
 			list([

@@ -68,6 +68,14 @@ import {
 	type SendBackFeature,
 } from "./send-back-feature";
 import { TechnicalFold } from "./technical-fold";
+import {
+	TRY_READ_UP_EVERY_MS,
+	type TryApi,
+	TryIt,
+	tryState,
+	underWay,
+	useReadWhile,
+} from "./try-it";
 import { itemPath, linkable } from "./waiting";
 
 export type FeatureStory = components["schemas"]["FeatureStoryView"];
@@ -81,7 +89,8 @@ export const NOT_READ = "The feature could not be read. Try again.";
  * Dev flow's API in the page and a test's own in a test. */
 export type FeatureApi = FeatureMergeApi &
 	Pick<RunAgainApi, "runFeatureAgain"> &
-	RunNowApi & {
+	RunNowApi &
+	TryApi & {
 		/** The feature, or null when the caller has no such feature. */
 		loadFeature: (
 			project: string,
@@ -146,6 +155,9 @@ export function FeaturePage({
 	link,
 	copy = clipboard,
 	loadRunLog,
+	askForCopy,
+	closeCopy,
+	giveMoreTime,
 }: FeaturePageProps) {
 	const [story, setStory] = useState<FeatureStory | null>();
 	const [failed, setFailed] = useState(false);
@@ -166,6 +178,11 @@ export function FeaturePage({
 	// Every merge and send back on the page, followed until a read of the
 	// feature shows its result; see src/acting.tsx.
 	const acting = useActing(story, load);
+	// A copy on its way up is read every two seconds, until it is up or
+	// failed, and one up every half minute, so the page sees its time run out
+	// and its branch move on; see src/try-it.tsx.
+	useReadWhile(underWay(tryState(story?.try?.copy)), load);
+	useReadWhile(tryState(story?.try?.copy) === "up", load, TRY_READ_UP_EVERY_MS);
 
 	useEffect(() => {
 		let current = true;
@@ -291,6 +308,21 @@ export function FeaturePage({
 					<WayToDone way={way} merge={merge} unanswered={unanswered} />
 				</div>
 				<div className={styles.side}>
+					{tryable(story) && story.try ? (
+						<TryIt
+							of={{
+								project,
+								number,
+								title: story.title,
+								name: nameOf(story.repository),
+							}}
+							tried={story.try}
+							api={{ askForCopy, closeCopy, giveMoreTime }}
+							acting={acting}
+							copy={copy}
+							log={{ project, load: loadRunLog }}
+						/>
+					) : null}
 					<CardsPanel
 						project={project}
 						cards={story.cards}
@@ -1091,4 +1123,13 @@ function Link({ url, label }: { url: string; label: string }) {
 	) : (
 		<span>{label}</span>
 	);
+}
+
+/** Whether the feature's page shows "Try it": a feature that can be tried,
+ * one with a branch with something on it that is neither merged nor closed,
+ * or one whose copy has not ended. */
+function tryable(story: FeatureStory): boolean {
+	const tried = story.try;
+	if (!tried) return false;
+	return tried.offered || (tried.copy ? tried.copy.ended_at === null : false);
 }

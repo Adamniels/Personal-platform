@@ -190,6 +190,16 @@ public abstract record WaitReason
     {
         public override string Sentence => $"Next for {Worker}, after its current run";
     }
+
+    /// <summary>Every worker of the project heard from lately is one whose place is lent to the
+    /// owner's copy of <paramref name="Feature"/>, which closes by itself at
+    /// <paramref name="Closes"/>, in the user's zone's own offset, null before it is up.</summary>
+    public sealed record Trying(string Feature, DateTimeOffset? Closes) : WaitReason
+    {
+        public override string Sentence => Closes is { } closes
+            ? string.Create(CultureInfo.InvariantCulture, $"On hold: you are trying {Feature}, until {closes:ddd HH:mm}")
+            : $"On hold: you are trying {Feature}";
+    }
 }
 
 /// <summary>What the rule answers for a project or a card.</summary>
@@ -261,6 +271,9 @@ public enum SetupGate
 /// <param name="ApiCap">Why the project waits for its daily cap on the API key, its jobs carrying
 /// the key and its runs on it having cost the cap today, by <see cref="Usage.ApiCap"/>; null
 /// otherwise.</param>
+/// <param name="Lent">Why its work waits when every worker of it heard from lately is one whose
+/// place is lent to the owner's copy of a feature, with the feature and when the copy closes;
+/// null otherwise.</param>
 public sealed record ProjectSituation(
     string Project,
     bool NeedsRebuild,
@@ -280,7 +293,8 @@ public sealed record ProjectSituation(
     WaitReason.BudgetReached? Budget = null,
     string RunsOn = Projects.RunsOn.Subscription,
     DateTimeOffset? Limited = null,
-    WaitReason.ApiCapReached? ApiCap = null);
+    WaitReason.ApiCapReached? ApiCap = null,
+    WaitReason.Trying? Lent = null);
 
 /// <summary>A card's decision, and the kind of job due for it, null for one that waits for another
 /// card with none due.</summary>
@@ -375,18 +389,18 @@ public static class RunDecision
             case SetupGate.CheckDue:
                 // A check runs on a worker like any job, so with none seen lately the project waits
                 // for one; the dispatcher's worker was just seen, so this holds back only the page.
-                return situation.WorkerSeen
+                return Seen(situation)
                     ? new Decision.Run(Protocol.Job.RecipeCheck)
-                    : new Decision.Wait(new WaitReason.NoWorker(situation.Project));
+                    : new Decision.Wait(NoWorkerOf(situation));
         }
 
         // A recheck runs no agent, as a check due does, so it needs no Claude login and meets no
         // usage limit or cap on the key; it is a card's, so only once the project is set up.
         if (nextKind == Protocol.Job.Recheck && situation.Setup != SetupGate.NotSetUp)
         {
-            return situation.WorkerSeen
+            return Seen(situation)
                 ? new Decision.Run(Protocol.Job.Recheck)
-                : new Decision.Wait(new WaitReason.NoWorker(situation.Project));
+                : new Decision.Wait(NoWorkerOf(situation));
         }
 
         if (Projects.RunsOn.NeedsClaudeLogin(situation.RunsOn, situation.Limited is not null) && LoginReason(situation.Login) is { } login)
@@ -404,9 +418,9 @@ public static class RunDecision
             return new Decision.Wait(cap);
         }
 
-        if (!situation.WorkerSeen)
+        if (!Seen(situation))
         {
-            return new Decision.Wait(new WaitReason.NoWorker(situation.Project));
+            return new Decision.Wait(NoWorkerOf(situation));
         }
 
         if (situation.Setup == SetupGate.NotSetUp)
@@ -417,6 +431,14 @@ public static class RunDecision
         return nextKind is { } kind ? new Decision.Run(kind) : new Decision.Idle();
     }
 
+
+    /// <summary>Whether a worker of the project that may take its work was seen lately: not when
+    /// every one seen is lent to a copy, see <see cref="ProjectSituation.Lent"/>.</summary>
+    private static bool Seen(ProjectSituation situation) => situation.WorkerSeen && situation.Lent is null;
+
+    /// <summary>Why no worker takes the project's work: its place lent to a copy, or none seen.</summary>
+    private static WaitReason NoWorkerOf(ProjectSituation situation) =>
+        situation.Lent is { } lent ? lent : new WaitReason.NoWorker(situation.Project);
     /// <summary>Claude's usage limit as it holds the project, until the later of its own wait for
     /// a reset and, for a project on the subscription, the user's subscription's limit; null when
     /// neither holds.</summary>
@@ -563,7 +585,8 @@ public static class RunDecision
             : null;
         return new ProjectSituation(row.Project, row.Rebuild is not null, WatchStore.Read(row.Hold), wait, setup, row.SetupKind, login, row.WorkerSeen, row.NextKind, row.Version, now, Pauses.Read(row.Pause),
             schedule is null ? null : Schedules.Schedule.Reason(schedule), row.RunNow, row.RunNowKind, budget, row.RunsOn ?? Projects.RunsOn.Subscription,
-            limited is { } until ? TimeZoneInfo.ConvertTime(until, zone) : null, onTheKey?.Reached);
+            limited is { } until ? TimeZoneInfo.ConvertTime(until, zone) : null, onTheKey?.Reached,
+            row.LentFor is { } feature ? new WaitReason.Trying(feature, row.LentUntil is { } closes ? TimeZoneInfo.ConvertTime(Utc(closes), zone) : null) : null);
     }
 
     /// <summary>The project's situation for the worker <c>@workerId</c>, or as the page reads it
@@ -584,15 +607,22 @@ public static class RunDecision
                        {JobStore.RunNowKindSql} AS RunNowKind,
                        (SELECT l.given_at FROM claude_logins l WHERE l.user_id = p.user_id) AS LoginGivenAt,
                        (SELECT ps.runs_on FROM project_settings ps WHERE ps.project_id = p.id) AS RunsOn,
-                       EXISTS (SELECT 1 FROM workers s WHERE s.project_id = p.id AND s.last_seen_at >= @seenSince) AS WorkerSeen
+                       EXISTS (SELECT 1 FROM workers s WHERE s.project_id = p.id AND s.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("s")}) AS WorkerSeen,
+                       lent.feature_title AS LentFor, lent.close_at AS LentUntil
                 FROM projects p
                 LEFT JOIN LATERAL (
                     SELECT w.* FROM workers w
                     CROSS JOIN LATERAL (SELECT {Workers.WorkerStore.RebuildSql}) rb
-                    WHERE w.project_id = p.id AND (@workerId::uuid IS NULL OR w.id = @workerId)
+                    WHERE w.project_id = p.id AND (@workerId::uuid IS NULL OR w.id = @workerId) AND {Placements.WorkerSlots.TakesWorkSql("w")}
                     ORDER BY w.last_seen_at >= @seenSince DESC, rb.rebuild IS NULL DESC, w.last_seen_at DESC, w.id
                     LIMIT 1) w ON true
                 LEFT JOIN project_waits pw ON pw.project_id = p.id
+                LEFT JOIN LATERAL (
+                    SELECT coalesce(lf.picked_title, lf.title) AS feature_title, lc.close_at FROM copies lc
+                    JOIN features lf ON lf.project_id = lc.project_id AND lf.id = lc.feature_id
+                    WHERE lc.project_id = p.id AND lc.ended_at IS NULL AND lc.slot_id IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM workers lw JOIN worker_slots ls ON ls.id = lw.slot_id
+                                      WHERE lw.project_id = p.id AND ls.wanted AND lw.last_seen_at >= @seenSince AND ls.kind NOT IN ('{Placements.WorkerSlots.Trial}', '{Placements.WorkerSlots.Try}'))) lent ON true
                 WHERE p.id = @projectId AND (@workerId::uuid IS NULL OR w.id IS NOT NULL)
                 """;
 
@@ -645,6 +675,10 @@ public static class RunDecision
         public string? RunsOn { get; init; }
 
         public bool WorkerSeen { get; init; }
+
+        public string? LentFor { get; init; }
+
+        public DateTime? LentUntil { get; init; }
     }
 
     /// <summary>
@@ -698,15 +732,15 @@ public static class RunDecision
                 parameters,
                 transaction,
                 cancellationToken: cancellationToken));
-            // Every worker seen lately is busy when none of them is free; the one whose run started
-            // first is named, as the likeliest to be free next.
+            // Every worker seen lately that takes the rule's work is busy when none of them is free; the
+            // one whose run started first is named, as the likeliest to be free next.
             var named = await transaction.Connection!.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(
-                """
+                $"""
                 SELECT w.name FROM workers w
                 JOIN runs r ON r.project_id = w.project_id AND r.worker_id = w.id AND r.finished_at IS NULL
-                WHERE w.project_id = @projectId AND w.last_seen_at >= @seenSince
+                WHERE w.project_id = @projectId AND w.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("w")}
                   AND NOT EXISTS (SELECT 1 FROM workers f
-                                  WHERE f.project_id = w.project_id AND f.last_seen_at >= @seenSince
+                                  WHERE f.project_id = w.project_id AND f.last_seen_at >= @seenSince AND {Placements.WorkerSlots.TakesWorkSql("f")}
                                     AND NOT EXISTS (SELECT 1 FROM runs fr WHERE fr.project_id = f.project_id AND fr.worker_id = f.id AND fr.finished_at IS NULL))
                 ORDER BY r.started_at, r.id
                 LIMIT 1

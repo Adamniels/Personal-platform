@@ -24,6 +24,12 @@ internal sealed record DockerState(string Docker, long? MemoryBytes)
 /// <see cref="DockerLabels.TrialImage"/>, removed with it; null for any other.</param>
 internal sealed record DockerContainer(Guid Slot, string Name, string State, string? RecipeVersion, string BaseImage, int? MemoryGb = null, string? TrialImage = null);
 
+/// <summary>A Tailscale node of the program's own, beside a copy, as its labels say.</summary>
+/// <param name="Slot">The copy's slot, <see cref="DockerLabels.NodeFor"/>.</param>
+/// <param name="Name">Its name, such as <c>devflow-fodr-try-tailscale</c>.</param>
+/// <param name="State">Docker's state of it.</param>
+internal sealed record DockerNode(Guid Slot, string Name, string State);
+
 /// <summary>Docker could not be asked, or did not answer: why, in a line for the log; and for a
 /// build that failed, its longer end, <paramref name="output"/>, which a trial keeps.</summary>
 internal sealed class DockerFailedException(string reason, string? output = null) : Exception(reason)
@@ -49,6 +55,10 @@ internal static class DockerLabels
     /// <summary>On a trial's worker, the image built for that trial alone, which goes with it.</summary>
     public const string TrialImage = "devflow.trial_image";
 
+    /// <summary>On the Tailscale node beside a copy, the copy's slot. A node has no
+    /// <see cref="Slot"/> label, so it is never taken for a worker.</summary>
+    public const string NodeFor = "devflow.node_for";
+
     /// <summary>The recipe label's value for a setup worker, which runs the base image itself and
     /// so was built from no recipe.</summary>
     public const string NoRecipe = "none";
@@ -70,6 +80,23 @@ internal interface IDocker
     /// or not, and no other. Throws <see cref="DockerFailedException"/> when Docker cannot
     /// say.</summary>
     Task<IReadOnlyList<DockerContainer>> Containers(CancellationToken cancellationToken);
+
+    /// <summary>Every Tailscale node labelled <see cref="DockerLabels.Managed"/> <c>true</c> with a
+    /// <see cref="DockerLabels.NodeFor"/>, running or not, and no other container. Throws
+    /// <see cref="DockerFailedException"/> when Docker cannot say.</summary>
+    Task<IReadOnlyList<DockerNode>> Nodes(CancellationToken cancellationToken);
+
+    /// <summary>Pulls <paramref name="image"/>, for at most <see cref="DockerCli.BuildLimit"/>.
+    /// Throws <see cref="DockerFailedException"/> with why when it fails.</summary>
+    Task Pull(string image, CancellationToken cancellationToken);
+
+    /// <summary>Runs <paramref name="command"/> in the running container <paramref name="name"/>:
+    /// what it printed, or null when it, or docker, failed.</summary>
+    Task<string?> Exec(string name, IReadOnlyList<string> command, CancellationToken cancellationToken);
+
+    /// <summary>The last <paramref name="lines"/> lines the container <paramref name="name"/>
+    /// wrote, its output and its errors; empty when there are none or Docker cannot say.</summary>
+    Task<string> Logs(string name, int lines, CancellationToken cancellationToken);
 
     /// <summary>Whether the image <paramref name="image"/> is on the machine. Throws
     /// <see cref="DockerFailedException"/> when Docker cannot say.</summary>
@@ -105,6 +132,11 @@ internal interface IDocker
     /// <summary>The labels of the container named <paramref name="name"/>, anyone's, or null when
     /// there is none. Throws <see cref="DockerFailedException"/> when Docker cannot say.</summary>
     Task<IReadOnlyDictionary<string, string>?> Labels(string name, CancellationToken cancellationToken);
+
+    /// <summary>When the container named <paramref name="name"/> last started, as Docker says, or
+    /// null when there is none or it never started. Throws <see cref="DockerFailedException"/> when
+    /// Docker cannot say.</summary>
+    Task<DateTimeOffset?> StartedAt(string name, CancellationToken cancellationToken);
 
     /// <summary><c>docker run</c> with <paramref name="arguments"/>, the <c>docker</c> process
     /// started with <paramref name="environment"/> added to its own, so a value given as

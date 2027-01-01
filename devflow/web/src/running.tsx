@@ -41,9 +41,13 @@ import styles from "./running.module.css";
 import { schedulesPath } from "./schedules";
 import { cardPath, featurePath, projectPath, SECTIONS } from "./sections";
 import { amount } from "./tokens";
+import { ours, TRY_WORDS, tryState } from "./try-it";
 
 export type RunningList = GetAnswer<"/running">;
 export type RunningRun = RunningList["runs"][number];
+
+/** The owner's copy of a feature, a row of its own on Running now. */
+export type RunningCopy = NonNullable<RunningList["copy"]>;
 
 /** A card that comes next, as "Next up" lists it. */
 export type NextCard = RunningList["next"][number];
@@ -56,6 +60,8 @@ export type RunningApi = {
 	/** "Run now anyway" on a card of the queue: its feature, or itself. */
 	runNow: RunNowApi["runNow"];
 	openEvents: (url: string) => EventStream;
+	/** "Close it" on the copy's row: closes the owner's copy of a feature. */
+	closeCopy: () => Promise<void>;
 };
 
 export const RUNNING = ["devflow", "running"] as const;
@@ -110,6 +116,7 @@ export function Running({
 	stopRun,
 	runNow,
 	openEvents,
+	closeCopy,
 	paused,
 	pauseAll,
 	logs,
@@ -139,6 +146,13 @@ export function Running({
 
 	return (
 		<div className={styles.running}>
+			{list.copy ? (
+				<CopyRow
+					copy={list.copy}
+					closeCopy={closeCopy}
+					closed={() => queries.invalidateQueries({ queryKey: RUNNING })}
+				/>
+			) : null}
 			{list.runs.length === 0 ? (
 				<EmptyState
 					title="Nothing is running"
@@ -823,5 +837,88 @@ function RunLog({ id, projectId, runId, label, openEvents }: RunLogProps) {
 				</Button>
 			)}
 		</div>
+	);
+}
+
+/** The owner's copy of a feature, a row of its own above the runs and
+ * counted in no busy worker: "You are trying <feature>", its project and
+ * where it is in words, "Open <feature>" in a new tab once it is up at an
+ * address of his Tailscale network, its feature's page, and "Close it". */
+function CopyRow({
+	copy,
+	closeCopy,
+	closed,
+}: {
+	copy: RunningCopy;
+	closeCopy: () => Promise<void>;
+	closed: () => Promise<unknown>;
+}) {
+	const id = useId();
+	const toast = useToast();
+	const [closing, setClosing] = useState(false);
+	const { word, tone } =
+		TRY_WORDS[tryState({ ...copy, waits_for_place: false })];
+	const page = featurePath(copy.project_id, copy.feature);
+	const address = copy.state === "up" ? copy.address : null;
+
+	async function close() {
+		setClosing(true);
+		try {
+			await closeCopy();
+			toast.success(`Closed ${copy.feature_title}`);
+			await closed();
+		} catch (error) {
+			toast.error(`Could not close ${copy.feature_title}: ${describe(error)}`);
+		} finally {
+			setClosing(false);
+		}
+	}
+
+	return (
+		<article className={styles.panel} aria-labelledby={id}>
+			<div className={styles.heading}>
+				<h2 id={id} className={styles.title}>
+					You are trying {copy.feature_title}
+				</h2>
+				<p className={styles.where}>{copy.project}</p>
+			</div>
+			<p className={styles.doing}>
+				<Status tone={tone} className={styles.state}>
+					{copy.state === "waiting" ? "Waiting" : word}
+				</Status>
+			</p>
+			<div className={styles.actions}>
+				{address !== null && ours(address) ? (
+					<a
+						className={styles.open}
+						href={address}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Open {copy.feature_title}
+					</a>
+				) : null}
+				<a
+					className={styles.open}
+					href={page}
+					onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+						if (plainClick(event)) {
+							event.preventDefault();
+							navigate(page);
+						}
+					}}
+				>
+					Open the feature
+				</a>
+				<Button
+					kind="secondary"
+					busy={closing}
+					busyLabel="Closing…"
+					onClick={close}
+				>
+					Close it
+				</Button>
+			</div>
+		</article>
 	);
 }

@@ -129,11 +129,15 @@ function openAt(path: string, pauses: PausesApi = RUNS) {
 				mergeFeature: () => Promise.resolve(),
 				sendBack: () => Promise.resolve(),
 				sendBackCard: () => Promise.resolve(),
+				askForCopy: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
+				giveMoreTime: () => Promise.resolve(),
 			}}
 			running={{
 				loadRunning: () => new Promise(() => {}),
 				stopRun: () => Promise.resolve(),
 				runNow: () => Promise.resolve(),
+				closeCopy: () => Promise.resolve(),
 				openEvents: () => ({
 					addEventListener: () => {},
 					close: () => {},

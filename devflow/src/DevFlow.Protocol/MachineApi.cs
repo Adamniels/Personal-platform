@@ -31,6 +31,21 @@ public static class MachineApi
     /// <summary>Where a machine asks for a new key for its slot <paramref name="slotId"/>.</summary>
     public static string SlotKeyPath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/key";
 
+    /// <summary>A machine asks, with its own key and an empty body, for the Tailscale key of the
+    /// node beside the copy on one of its try slots, answered with a <see cref="TailscaleKeyAnswer"/>;
+    /// the route's template.</summary>
+    public const string SlotTailscaleRoute = Prefix + "/slots/{id:guid}/tailscale";
+
+    /// <summary>Where a machine asks for the Tailscale key of its try slot <paramref name="slotId"/>.</summary>
+    public static string SlotTailscalePath(Guid slotId) => $"{Prefix}/slots/{slotId:D}/tailscale";
+
+    /// <summary>A machine reports that the Tailscale node beside a copy of a feature failed, with a
+    /// <see cref="CopyNodeFailedRequest"/>; the route's template.</summary>
+    public const string CopyNodeFailedRoute = Prefix + "/copies/{id:guid}/node-failed";
+
+    /// <summary>Where a machine reports that the node of the copy <paramref name="copyId"/> failed.</summary>
+    public static string CopyNodeFailedPath(Guid copyId) => $"{Prefix}/copies/{copyId:D}/node-failed";
+
     /// <summary>A machine fetches the recipe of one of its worker slots with its own key, as the
     /// worker's <see cref="WorkerApi.RecipePath"/> answers it, to build a worker's new image while
     /// the slot's old worker still holds a run and its key; the route's template.</summary>
@@ -46,6 +61,14 @@ public static class MachineApi
     /// <summary>Where a machine reports that the image of the trial <paramref name="trialId"/>
     /// failed to build.</summary>
     public static string TrialBuildFailedPath(Guid trialId) => $"{Prefix}/trials/{trialId:D}/build-failed";
+
+    /// <summary>A machine reports that the image of a copy of a feature on its try slot failed to
+    /// build, with a <see cref="TrialBuildFailedRequest"/>; the route's template.</summary>
+    public const string CopyBuildFailedRoute = Prefix + "/copies/{id:guid}/build-failed";
+
+    /// <summary>Where a machine reports that the image of the copy <paramref name="copyId"/> failed
+    /// to build.</summary>
+    public static string CopyBuildFailedPath(Guid copyId) => $"{Prefix}/copies/{copyId:D}/build-failed";
 
     /// <summary>Where a machine fetches the base image's build context, a gzipped tarball of
     /// <see cref="BaseContextDockerfile"/> and what it copies, to build
@@ -95,6 +118,24 @@ public sealed record TrialBuildFailedRequest(string? Output)
 
     /// <summary>The lines of a build's end a trial keeps, as many as a check's.</summary>
     public const int Lines = 200;
+}
+
+/// <summary>What asking for a try slot's Tailscale key answers, with <c>Cache-Control: no-store</c>.</summary>
+/// <param name="Key">The secret of the owner's OAuth client with <c>?ephemeral=false&amp;preauthorized=true</c>
+/// added, which the program hands the node through the <c>docker</c> process's environment alone, as
+/// <c>TS_AUTHKEY</c>, and writes to no file, argument, label or log.</param>
+/// <param name="Url">Where the copy's project answers inside its container, its commit's
+/// <c>url</c>, which the node serves on 443.</param>
+public sealed record TailscaleKeyAnswer(string Key, string Url);
+
+/// <summary>What a machine reports when the Tailscale node beside a copy failed: it exited, or had
+/// no name within its time. Nullable so Dev flow can answer it missing with <c>422</c>.</summary>
+/// <param name="Reason">What it came to, in words, 1 to 500 characters, its last lines with the
+/// key scrubbed from them.</param>
+public sealed record CopyNodeFailedRequest(string? Reason)
+{
+    /// <summary>The most characters a reason has, as a copy's problem.</summary>
+    public const int MostReason = 500;
 }
 
 /// <summary>What asking for a slot's key answers, the one time the key is ever sent.</summary>
@@ -171,7 +212,14 @@ public sealed record MachineSyncRequest(bool? Listed, IReadOnlyList<MachineConta
 /// <param name="State">One of <see cref="SlotStates"/>.</param>
 /// <param name="Problem">What is wrong, for the owner to read, 1 to
 /// <see cref="SlotStates.MostProblem"/> characters; null when nothing is.</param>
-public sealed record MachineSlotReport(Guid? SlotId, string? State, string? Problem);
+/// <param name="Address">For a try slot, the address of the Tailscale node beside its copy, as the
+/// node answers its name: <c>https://</c> and a host ending in <c>.ts.net</c>; null for any other
+/// slot and before the node has a name, and then left out.</param>
+public sealed record MachineSlotReport(
+    Guid? SlotId,
+    string? State,
+    string? Problem,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Address = null);
 
 /// <summary>The states a slot is reported in, as the Workers card shows them. See "The machine
 /// program" in devflow/README.md.</summary>
@@ -230,8 +278,9 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// <param name="ProjectName">The project's name as containers are named,
 /// <see cref="ContainerNames.Project"/>.</param>
 /// <param name="Kind"><c>worker</c>, built from the project's recipe, <c>setup</c>, the base
-/// image itself, which sets the project up, or <c>trial</c>, built from the recipe at a trial's
-/// commit, which runs that commit's one check.</param>
+/// image itself, which sets the project up, <c>trial</c>, built from the recipe at a trial's
+/// commit, which runs that commit's one check, or <c>try</c>, built from the recipe at a copy's
+/// commit, which runs that copy of a feature.</param>
 /// <param name="Number">Its number among the project's slots of its kind on the machine, from
 /// 1.</param>
 /// <param name="Wanted">Whether a worker should run in it. A slot not wanted is kept until the
@@ -239,8 +288,8 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// <param name="MemoryGb">The memory its worker is given, in whole gigabytes, the project's
 /// setting.</param>
 /// <param name="RecipeVersion">The version of the project's recipe its worker is built from, as
-/// Dev flow last read it; for a trial slot, the commit of the trial it is for; null for a setup
-/// slot, for a project whose recipe is not read, and for a trial slot no trial wants.</param>
+/// Dev flow last read it; for a trial slot, the commit of the trial it is for; for a try slot, the
+/// commit of its copy; null for a setup slot, for a project whose recipe is not read, and for a trial slot no trial wants.</param>
 /// <param name="Busy">Whether a worker of the slot holds a run in progress, handed out and not
 /// ended or found lost, so the program waits for it before replacing or removing it.</param>
 /// <param name="Retry">Whether the owner pressed "Try again" on the slot since the last
@@ -248,4 +297,40 @@ public sealed record MachineSyncAnswer(string BaseImage, IReadOnlyList<MachineSl
 /// once.</param>
 /// <param name="Trial">For a trial slot, the trial it is for, which the program reports a build
 /// that failed for; null for any other slot.</param>
-public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, bool Retry = false, Guid? Trial = null);
+/// <param name="Copy">For a try slot, the copy of a feature it is for, which the program reports a
+/// build that failed for; null for any other slot.</param>
+public sealed record MachineSlot(Guid Id, Guid ProjectId, string ProjectName, string Kind, int Number, bool Wanted, int MemoryGb, string? RecipeVersion, bool Busy, bool Retry = false, Guid? Trial = null, Guid? Copy = null);
+/// <summary>
+/// The address of a copy of a feature, the Tailscale node's beside it: shown and opened only when it
+/// is <c>https</c> and its host ends in <c>.ts.net</c>, with no user, port, path, query or fragment,
+/// so it is never another port of the platform's own name, whose cookies a browser would send it.
+/// See "Trying a feature" in devflow/README.md.
+/// </summary>
+public static class TryAddress
+{
+    /// <summary>The ending every address's host has.</summary>
+    public const string Domain = ".ts.net";
+
+    /// <summary>Whether <paramref name="address"/> is a copy's address, at most 200 characters.</summary>
+    public static bool IsOne(string? address) =>
+        address is { Length: > 0 and <= 200 }
+        && Uri.TryCreate(address, UriKind.Absolute, out var parsed)
+        && parsed.Scheme == "https" && parsed.UserInfo.Length == 0 && parsed.IsDefaultPort
+        && address == $"https://{parsed.Host}"
+        && parsed.Host.Length > Domain.Length && parsed.Host.EndsWith(Domain, StringComparison.Ordinal);
+
+    /// <summary>The address of a node whose name is <paramref name="dnsName"/>, as
+    /// <c>tailscale status --json</c> answers it in <c>Self.DNSName</c>, such as
+    /// <c>try-2.tail1234.ts.net.</c> once the name <c>try</c> was taken and got a number at its end;
+    /// null for a name that makes no address.</summary>
+    public static string? Of(string? dnsName)
+    {
+        if (dnsName is null)
+        {
+            return null;
+        }
+
+        var address = "https://" + dnsName.Trim().TrimEnd('.').ToLowerInvariant();
+        return IsOne(address) ? address : null;
+    }
+}

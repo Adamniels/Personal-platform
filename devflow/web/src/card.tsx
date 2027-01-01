@@ -1515,7 +1515,8 @@ export function RunLog({
 	hide = "Hide log",
 	always = false,
 }: {
-	run: Run;
+	/** The run, by what its log needs: its id and whether it has one. */
+	run: Pick<Run, "id" | "has_log" | "log_pruned">;
 	/** What the run is called where it is shown, which names its log. */
 	title: string;
 	source: LogSource;

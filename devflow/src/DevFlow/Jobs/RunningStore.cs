@@ -54,11 +54,22 @@ public sealed record RunningRun(
 /// <param name="Next">The cards that come next, "Next up", in the order work starts, at most
 /// <see cref="NextUp.Most"/>.</param>
 /// <param name="NextMore">How many more come after them.</param>
-public sealed record RunningList(IReadOnlyList<RunningRun> Runs, int BusyWorkers, IReadOnlyList<NextCard> Next, int NextMore);
+/// <param name="Copy">The caller's copy of a feature not ended, a row of its own, "You are trying
+/// &lt;feature&gt;", counted in no busy worker; null when they have none.</param>
+public sealed record RunningList(IReadOnlyList<RunningRun> Runs, int BusyWorkers, IReadOnlyList<NextCard> Next, int NextMore, RunningCopy? Copy = null);
+
+/// <summary>The caller's copy of a feature, as Running now shows it.</summary>
+/// <param name="ProjectId">Its project, whose feature's page the row links to.</param>
+/// <param name="Project">Its project's repository's name.</param>
+/// <param name="Feature">Its feature's number.</param>
+/// <param name="FeatureTitle">Its feature's title as it was picked.</param>
+/// <param name="State">waiting, building, starting or up, see <see cref="Copies.CopyStates"/>.</param>
+/// <param name="Address">Where it opens once up, null before.</param>
+public sealed record RunningCopy(Guid ProjectId, string Project, int Feature, string FeatureTitle, string State, string? Address);
 
 /// <summary>
 /// The runs under way of a user's projects, read through the door as the user, so another user's
-/// run is never one. See "The pages" and "Jobs" in devflow/README.md.
+/// run is never one. A copy's run is no work, and is none of them: the copy shows itself. See "The pages" and "Jobs" in devflow/README.md.
 /// </summary>
 public static class RunningStore
 {
@@ -82,7 +93,7 @@ public static class RunningStore
             LEFT JOIN cards c ON c.project_id = r.project_id AND c.number = r.card_number
             LEFT JOIN features f ON f.project_id = r.project_id AND f.number = r.feature_number
             LEFT JOIN features cf ON cf.project_id = c.project_id AND cf.id = c.feature_id
-            WHERE r.finished_at IS NULL
+            WHERE r.finished_at IS NULL AND r.kind <> '{Protocol.Job.Try}'
             ORDER BY r.started_at, r.id
             """,
             transaction: transaction,
@@ -91,7 +102,18 @@ public static class RunningStore
             .Select(row => new RunningRun(row.RunId, row.ProjectId, row.ProjectName, row.WorkerId, row.WorkerName, row.Kind, row.State, row.Stopping, row.CardNumber, row.FeatureNumber, row.Title, row.FixRound, row.Model, GitHubLink.Utc(row.StartedAt), row.Tokens, row.CacheReads, row.FeatureTitle))
             .ToList();
         var next = await NextUp.For(database, userId, image, now, cancellationToken);
-        return new RunningList(runs, runs.Select(run => (run.ProjectId, run.WorkerId)).Distinct().Count(), next.Cards, next.More);
+        var copy = await database.InUserTransaction(userId, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<RunningCopy>(new CommandDefinition(
+            """
+            SELECT c.project_id AS ProjectId, p.name AS Project, f.number AS Feature, coalesce(f.picked_title, f.title) AS FeatureTitle,
+                   c.state AS State, c.address AS Address
+            FROM copies c
+            JOIN projects p ON p.id = c.project_id
+            JOIN features f ON f.project_id = c.project_id AND f.id = c.feature_id
+            WHERE c.ended_at IS NULL
+            """,
+            transaction: transaction,
+            cancellationToken: cancellationToken)), cancellationToken);
+        return new RunningList(runs, runs.Select(run => (run.ProjectId, run.WorkerId)).Distinct().Count(), next.Cards, next.More, copy);
     }
 
     /// <summary>How many workers hold a run under way of <paramref name="userId"/>'s projects: the
@@ -101,12 +123,12 @@ public static class RunningStore
     {
         ArgumentNullException.ThrowIfNull(database);
         return await database.InUserTransaction(userId, transaction => transaction.Connection!.ExecuteScalarAsync<int>(new CommandDefinition(
-            """
+            $"""
             SELECT count(DISTINCT (r.project_id, r.worker_id))::int
             FROM runs r
             JOIN projects p ON p.id = r.project_id
             JOIN workers w ON w.project_id = r.project_id AND w.id = r.worker_id
-            WHERE r.finished_at IS NULL
+            WHERE r.finished_at IS NULL AND r.kind <> '{Protocol.Job.Try}'
             """,
             transaction: transaction,
             cancellationToken: cancellationToken)), cancellationToken);

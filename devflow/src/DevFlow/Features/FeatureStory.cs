@@ -141,6 +141,9 @@ public sealed record FeatureOwnerStep(int Number, string Title, bool Done);
 /// story is read for something else.</param>
 /// <param name="OwnerSteps">The owner's own steps that come after every card, see
 /// <see cref="FeatureStory.StepsAfter"/>.</param>
+/// <param name="Try">What its page shows of trying it, the card "Try it", see "A feature's page" in
+/// devflow/README.md; set by its page's route, <see cref="FeatureStory.ForPage"/>, and null where
+/// the story is read for something else.</param>
 public sealed record FeatureStoryView(
     int Number,
     string Repository,
@@ -164,7 +167,8 @@ public sealed record FeatureStoryView(
     IReadOnlyList<CardCiRerun> CiReruns,
     IReadOnlyList<CardCiFailure> CiFailures,
     IReadOnlyList<FeatureOwnerStep> OwnerSteps,
-    Jobs.RunNowState? RunNow = null);
+    Jobs.RunNowState? RunNow = null,
+    Copies.FeatureTry? Try = null);
 
 /// <summary>
 /// A feature's story, read from what Dev flow stored and never from the code host, through the
@@ -189,7 +193,11 @@ public static class FeatureStory
         ArgumentNullException.ThrowIfNull(database);
         return await database.InUserTransaction(userId, async transaction =>
             await Read(transaction, projectId, number, cancellationToken) is { } story
-                ? story with { RunNow = await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Feature, number, now, cancellationToken) }
+                ? story with
+                {
+                    RunNow = await Jobs.RunNowStore.StateIn(transaction, projectId, Jobs.RunNowOf.Feature, number, now, cancellationToken),
+                    Try = await Copies.CopyStore.ForFeature(transaction, projectId, number, now, cancellationToken),
+                }
                 : null, cancellationToken);
     }
 
