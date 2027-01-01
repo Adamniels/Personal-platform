@@ -10934,7 +10934,13 @@ def test_i_add_a_machine(
     )
     expect(keep_free).to_have_value("2")
     keep_free.fill("4")
-    rows.filter(has_text="mac-mini").get_by_role("button", name="Save").click()
+    # Save greys out as soon as it is pressed, while its request is still on
+    # its way, so the reload waits for the answer rather than for the button.
+    with page.expect_response(
+        lambda r: r.request.method == "PUT" and r.url.endswith("/keep-free")
+    ) as saved:
+        rows.filter(has_text="mac-mini").get_by_role("button", name="Save").click()
+    assert saved.value.status == 200, saved.value.text()
     expect(
         rows.filter(has_text="mac-mini").get_by_role("button", name="Save")
     ).to_be_disabled()
