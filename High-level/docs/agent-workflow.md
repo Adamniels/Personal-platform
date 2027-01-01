@@ -133,7 +133,12 @@ hour and holds back every card after it, against about 3 minutes more a check in
 that runs them at once stays, behind `LANES_AT_ONCE=1`, for a machine strong enough, and with it
 they run at once only when the worker's own memory limit is at least 12 GiB. A line is printed as
 each area starts and ends, each area's output whole when it ends, and the failed areas' last,
-where the kept tail of the output has them. **The project's workers should have at least 6 GB**,
+where the kept tail of the output has them. The summary says each step's peak, and last the
+check's, as `peak 3.5 GiB, 8.0 with files`: first what the processes needed, `anon` and `shmem` in
+the cgroup's `memory.stat`, Postgres' shared buffers among them, then the whole the worker was
+charged, the page cache included, which the kernel gives back when something else needs the room.
+The first is what the memory per worker is chosen from; the second shows whether the limit was
+reached. **The project's workers should have at least 6 GB**,
 "Memory per worker" in Dev flow, since the check peaks near it even in turn, and 12 GB to run the
 lanes at once: Dev flow's C# tests hold about 2 GiB and the browser tests with the platform about
 3.2 GiB, the two that overlap at once. At 6 GiB with no swap, on 2026-12-28, the kernel killed

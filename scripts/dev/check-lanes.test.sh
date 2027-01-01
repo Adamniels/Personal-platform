@@ -3,6 +3,13 @@
 # Run: bash scripts/dev/check-lanes.test.sh
 set -uo pipefail
 
+# The lanes run only on a worker, which is Linux: they need bash 4's BASHPID and flock, which a
+# Mac's bash 3.2 has not, so there the test is skipped, having run nothing, and on Linux never.
+if [ "$(uname)" = Darwin ]; then
+  echo "check-lanes.test.sh skipped: the lanes run only on Linux, with bash 4 and flock, as a worker is"
+  exit 0
+fi
+
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 tmp="$(mktemp -d)"
@@ -19,6 +26,17 @@ check() { # name, condition result[, what came out]
     [ -z "${3:-}" ] || printf '%s\n' "$3" | sed 's/^/     /'
   fi
 }
+
+# --- On a Mac ----------------------------------------------------------------------------------
+# This file run again with a fake uname that says Darwin, and a folder of its own for temporary
+# files, which a run that started anything would use.
+mkdir -p "$tmp/mac/bin" "$tmp/mac/tmp"
+printf '#!/bin/sh\necho Darwin\n' > "$tmp/mac/bin/uname" && chmod +x "$tmp/mac/bin/uname"
+mac="$(PATH="$tmp/mac/bin:$PATH" TMPDIR="$tmp/mac/tmp" bash "$here/check-lanes.test.sh" 2>&1)"
+mac_rc=$?
+check "on a Mac the test says it is skipped and passes" \
+  $([ "$mac_rc" = 0 ] && [ "$(printf '%s\n' "$mac" | wc -l)" = 1 ] && printf '%s' "$mac" | grep -q 'skipped' \
+    && [ -z "$(ls -A "$tmp/mac/tmp")" ]; echo $?) "exit $mac_rc"$'\n'"$mac"
 
 # memory <bytes|max>: a fake cgroup whose limit is that, on a machine with 16 GiB.
 memory() {
