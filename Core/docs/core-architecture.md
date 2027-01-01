@@ -954,14 +954,24 @@ above.
 
 **Files, not a call**, for the reason the feature gives: the program runs outside Docker, as the
 owner's user, and anything that let a container call it would let whoever gets into a container
-reach the computer. The core and the program each write only their own files, each by renaming
-a temporary one into place, so neither reads half a file.
+reach the computer. The core and the program each write only their own files, the program each
+by renaming a temporary one into place and the core its `request` by hard linking one, so neither
+reads half a file.
 
 **Releasing.** Release is offered when `available` names a newest `main` that is not the running
 commit, and "Release <previous> again" when it names a previous release that is not the running
-one; neither while `status` says `running` or a `request` is there, anything at the path, which
-the program has not taken yet, and the page says instead "A release is asked for or running.
-Another can be asked for when it ends." Each opens its dialog, the native modal `dialog` by
+one; neither while `status` says `running` or a request waits, and the page says instead "A release
+is asked for or running. Another can be asked for when it ends." A request waits while a `request`
+is there, anything at the path, which the program has not taken yet, and while the core has not
+seen the program answer the one it wrote last: the program removes `request` when it takes it
+and writes `status` a moment later, so in between the folder says that nothing waits and nothing
+runs. The core remembers, in memory, when it wrote the request and the `started` that `status`
+had then, `Asked` in `src/release_page.rs`, and counts it as waiting until `status` has another
+`started`, whether the program runs the request or refuses it, or two minutes have passed, since
+the program starts within a minute. `started` is compared for being another, never for being
+later, since the two clocks are not the same. Only one core runs, and one that restarted meanwhile
+did so because the release runs, which `status` then says. The page, the `POST` and the status
+route all count it the same. Each opens its dialog, the native modal `dialog` by
 `/assets/release.js`, see "The core's frontend": "Release <12 characters>?", the merges it brings,
 "A backup is taken before anything changes.", the field "Current password", then Cancel and
 Release, the commit in the title in the mono font and its own case, since the heading font's capitals
@@ -985,22 +995,26 @@ the deciding endpoint before its body is read and writes nothing:
    empty. Nothing of the password is logged.
 
 Then `releases::write_request` writes `request` as `release <commit>` and a newline, to
-`.tmp.request.<random>` in the folder and renamed into place, and the answer is a redirect to
-`/settings/release?asked=1`, which says "Release asked for. It starts within a minute.", so a
-reload never posts again; the program takes the request at its next start, within the minute. A
+`.tmp.request.<random>` in the folder, synced, hard linked to `request` and then removed, and the
+answer is a redirect to `/settings/release?asked=1`, which says "Release asked for. It starts
+within a minute.", so a reload never posts again; the program takes the request at its next start, within the minute. A
 write that fails is logged, the temporary file removed, and the page says the core could not write
-in the folder. Two askings at the same moment can both pass the checks, and the rename leaves one
-request of the two, each a commit the program would take; the program refuses anything else
-itself.
+in the folder. A link never replaces what is at the path, so a request that waits is never
+overwritten: a link that fails because `request` is there is answered as while a request waits,
+409 and "Error: A release is asked for or running. …", and the core writes nothing. Two askings at
+the same moment are taken one after the other, since the core holds what it remembers of the
+request it wrote from the checks to the write, so the second finds the first waiting; the link
+refuses one the folder has whatever wrote it.
 
 **Following a release.** `GET /settings/release/status` answers how the release goes as JSON,
 with `Cache-Control: no-store`: `state`, `commit`, `step`, `started`, `ended`, `exit` and
 `message` as `status` has them, each null when it is not known, the times in RFC 3339; `log`, the
 last 200 lines of the folder's `log`, read from its last 64 KiB; `steps`, each `==> ` line of the
 whole log, without it, read in pieces up to 64 MiB so a long build's output never hides the first
-steps; and `requested`, whether a `request` waits. It takes a `Session`, as the page does, so an
-agent token, in the cookie or the header, is sent to the deciding endpoint as from the page, and
-without the setting it is 404. While a release runs the last release's card shows its steps as an
+steps; and `requested`, whether a request waits, as "Releasing" above counts it, a request the
+program has taken but not yet answered included, so the follower never stops in between. It
+takes a `Session`, as the page does, so an agent token, in the cookie or the header, is sent to
+the deciding endpoint as from the page, and without the setting it is 404. While a release runs the last release's card shows its steps as an
 ordered list, the newest last and it alone marked Running, the last `release:` line under them, and
 the log under a native `details`, "Technical details"; the card then takes a row of its own. While
 a release runs or a request waits, the card carries `data-follow` and `data-started`, the release's

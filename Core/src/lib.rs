@@ -99,6 +99,10 @@ pub struct AppState {
     /// the page says releasing from it is not set up. Set after `new`. See
     /// src/releases.rs.
     pub releases_dir: Option<PathBuf>,
+    /// The release request this core last wrote, kept until the release
+    /// program answers it, and held while a `POST` checks and writes, so two
+    /// presses are taken one at a time. See src/release_page.rs.
+    pub release_asked: Arc<tokio::sync::Mutex<Option<release_page::Asked>>>,
 }
 
 /// The variable that marks a copy of the platform filled with made up data:
@@ -128,6 +132,7 @@ impl AppState {
             backup_status_file: None,
             made_up: false,
             releases_dir: None,
+            release_asked: Arc::default(),
         })
     }
 }

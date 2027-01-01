@@ -497,6 +497,61 @@ def test_the_follower_stops_when_the_release_ends(
 
 
 @pytest.mark.serial
+def test_the_page_follows_through_the_gap(
+    page: Page, invite_code: str, base_url: str, release_files
+):
+    # The program removes `request` when it takes it and writes `status` a
+    # moment later: in between the folder says nothing waits and nothing
+    # runs, and the page still follows the release it asked for.
+    release_files(released_with_three_new())
+    email, password = register(page, invite_code)
+    log_in(page, email, password)
+    expect(page).to_have_url(f"{base_url}/")
+    asks = status_asks(page)
+    now = datetime.now(UTC)
+    page.clock.install(time=now)
+    page.clock.pause_at(now + timedelta(seconds=1))
+    page.goto("/settings/release")
+    main = page.get_by_role("main")
+    main.get_by_role("button", name="Release", exact=True).click()
+    dialog = page.get_by_role("dialog", name=f"Release {MAIN[:12]}?")
+    dialog.get_by_label("Current password").fill(password)
+    dialog.get_by_role("button", name="Release").click()
+    expect(page).to_have_url(f"{base_url}/settings/release?asked=1")
+    expect(page.locator("[data-follow]")).to_have_count(1)
+    page.evaluate("window.loadedOnce = true")
+
+    # The program takes the request, and `status` stays as it was for
+    # several asks: the page keeps following, offering nothing.
+    assert release_request() == f"release {MAIN}\n"
+    (releases_dir(os.environ) / "request").unlink()
+    for asked in range(1, 5):
+        page.clock.run_for(3000)
+        until(page, lambda asked=asked: len(asks) == asked)
+    assert page.evaluate("window.loadedOnce === true"), "the page was loaded again"
+    expect(page.locator("[data-follow]")).to_have_count(1)
+    expect(main.get_by_role("button", name=re.compile("^Release"))).to_have_count(0)
+    expect(main).to_contain_text("A release is asked for or running.")
+
+    # It writes `status`: the release runs, and the page follows it.
+    release_files(releasing(2))
+    with page.expect_navigation():
+        page.clock.run_for(3000)
+    last = last_release(page)
+    expect(last.locator("header .status")).to_have_text("Running")
+    expect(last.get_by_role("list", name="Steps").get_by_role("listitem")).to_have_text(
+        [STEPS[0], STEPS[1] + "Running"]
+    )
+
+    # To its end.
+    release_files(ended("released", 9, [f"released {MAIN}, running:"], 0))
+    with page.expect_navigation():
+        page.clock.run_for(3000)
+    expect(last.locator("header .status")).to_have_text("Done")
+    expect(page.locator("[data-follow]")).to_have_count(0)
+
+
+@pytest.mark.serial
 def test_without_javascript_the_page_offers_reload(
     browser: Browser, invite_code: str, base_url: str, release_files
 ):
