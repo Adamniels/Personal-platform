@@ -197,3 +197,32 @@ async fn the_files_are_read_line_by_line() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// Two writes, as two presses at once would make: the first is written, the
+// second refused because it is there, never replacing it, and neither leaves
+// its temporary file behind.
+#[tokio::test]
+async fn a_request_never_replaces_one_that_waits() {
+    let dir = scratch();
+    let first = commit(MAIN).unwrap();
+    let second = commit(PREVIOUS).unwrap();
+
+    releases::write_request(&dir, &first).await.unwrap();
+    let refused = releases::write_request(&dir, &second).await.unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        std::io::ErrorKind::AlreadyExists,
+        "{refused}"
+    );
+
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, vec![releases::REQUEST.to_owned()]);
+    assert_eq!(
+        std::fs::read_to_string(dir.join(releases::REQUEST)).unwrap(),
+        format!("release {MAIN}\n")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

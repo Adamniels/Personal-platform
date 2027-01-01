@@ -595,8 +595,18 @@ async fn the_previous_release_can_be_asked_for() {
         vec![("request".to_owned(), format!("release {PREVIOUS}\n"))]
     );
 
-    // Without a previous release, the button is not offered.
+    // Without a previous release, the button is not offered. The program
+    // has taken the request and answered it, with a `status` of its own.
     std::fs::remove_file(dir.join("request")).unwrap();
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state released\ncommit {PREVIOUS}\nstarted {}\nended {}\nexit 0\n",
+            rfc(OffsetDateTime::now_utc()),
+            rfc(OffsetDateTime::now_utc()),
+        ),
+    )
+    .unwrap();
     std::fs::write(
         dir.join("available"),
         format!("running {RUNNING}\nmain {MAIN}\n"),
@@ -1156,4 +1166,150 @@ async fn the_release_page_follows_a_release_and_shows_how_it_ended() {
 
     std::fs::remove_dir_all(&dir).unwrap();
     db.close().await;
+}
+
+const BUSY: &str = "A release is asked for or running. Another can be asked for when it ends.";
+
+// Two presses at the same moment, each for a commit the page offers: one is
+// taken and written, the other answered as while a release runs, and the
+// request is the taken one's, never replaced.
+#[tokio::test]
+async fn of_two_presses_at_once_one_is_taken() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    released(&dir, OffsetDateTime::now_utc());
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    let (main, previous) = tokio::join!(
+        release(addr, &token, MAIN, PASSWORD),
+        release(addr, &token, PREVIOUS, PASSWORD),
+    );
+    let (taken, refused, commit) = match (main.status, previous.status) {
+        (303, 409) => (main, previous, MAIN),
+        (409, 303) => (previous, main, PREVIOUS),
+        other => panic!("{other:?}: {} {}", main.body, previous.body),
+    };
+    assert_eq!(taken.location.as_deref(), Some("/settings/release?asked=1"));
+    assert!(refused.body.contains(BUSY), "{}", refused.body);
+    assert_eq!(
+        written(&dir),
+        vec![("request".to_owned(), format!("release {commit}\n"))]
+    );
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+// The program removes `request` when it takes it and writes `status` a
+// moment later: between the two, the folder says nothing waits and nothing
+// runs, and the core still counts the request it wrote as waiting.
+#[tokio::test]
+async fn a_request_just_taken_still_counts_as_busy() {
+    let db = common::TestDb::new().await;
+    let dir = scratch();
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    released(&dir, now);
+    let (addr, _, _, token) = serve(&db, Some(dir.clone())).await;
+
+    let answer = release(addr, &token, MAIN, PASSWORD).await;
+    assert_eq!(answer.status, 303, "{}", answer.body);
+    std::fs::remove_file(dir.join("request")).unwrap();
+
+    // The page offers nothing and follows the request.
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(page.status, 200);
+    assert_eq!(offered(&page.body), (false, false), "{}", page.body);
+    assert!(page.body.contains(BUSY), "{}", page.body);
+    assert!(page.body.contains(FOLLOW_SCRIPT), "{}", page.body);
+    assert!(
+        section(&page.body, "last-title").contains(&format!(
+            r#"data-follow data-started="{}""#,
+            rfc(now - Duration::hours(3) - Duration::minutes(8))
+        )),
+        "{}",
+        page.body
+    );
+
+    // A press is refused, and writes nothing.
+    for commit in [MAIN, PREVIOUS] {
+        let answer = release(addr, &token, commit, PASSWORD).await;
+        assert_eq!(answer.status, 409, "{commit}: {}", answer.body);
+        assert!(answer.body.contains(BUSY), "{commit}");
+        assert_eq!(written(&dir), vec![], "{commit}");
+    }
+
+    // The status route says a request waits, `status` as it was.
+    let (answer, _) = status_of(addr, Some(&token), None).await;
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(json["requested"], true, "{json}");
+    assert_eq!(json["state"], "released", "{json}");
+    assert_eq!(
+        json["started"],
+        rfc(now - Duration::hours(3) - Duration::minutes(8))
+    );
+
+    // The program answers, here refusing it: nothing waits any more.
+    std::fs::write(
+        dir.join("status"),
+        format!(
+            "state failed\ncommit {MAIN}\nstep 1. Preflight\nstarted {}\nended {}\nexit 1\n\
+             message refused\n",
+            rfc(now + Duration::seconds(5)),
+            rfc(now + Duration::seconds(5)),
+        ),
+    )
+    .unwrap();
+    let (answer, _) = status_of(addr, Some(&token), None).await;
+    let json: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(json["requested"], false, "{json}");
+    let page = get(addr, PATH, Some(&token), None).await;
+    assert_eq!(offered(&page.body), (true, true), "{}", page.body);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    db.close().await;
+}
+
+// What the core remembers of a request it wrote counts until `status` has
+// another `started`, later or not, the program's answer, or two minutes after
+// the press, whatever the folder says.
+#[test]
+fn it_stops_counting_when_the_program_answers_or_after_two_minutes() {
+    use platform_core::release_page::Asked;
+    use platform_core::releases::{Folder, State, Status};
+    let pressed = OffsetDateTime::parse("2026-12-31T12:00:00Z", &Rfc3339).unwrap();
+    let with = |state: State, started: &str| Folder {
+        status: Some(Status {
+            state: Some(state),
+            started: Some(OffsetDateTime::parse(started, &Rfc3339).unwrap()),
+            ..Status::default()
+        }),
+        ..Folder::default()
+    };
+    let before = with(State::Released, "2026-12-31T09:00:00Z");
+    let asked = Asked::of(&before, pressed);
+
+    // Without an answer: until two minutes after the press.
+    assert!(asked.waits(&before, pressed));
+    assert!(asked.waits(&before, pressed + Duration::seconds(119)));
+    assert!(!asked.waits(&before, pressed + Duration::minutes(2)));
+    assert!(!asked.waits(&before, pressed + Duration::hours(1)));
+
+    // The program's answer: it runs, or it refused, each with another
+    // `started`, even one earlier than before, since its clock is not ours.
+    for answered in [
+        with(State::Running, "2026-12-31T12:00:20Z"),
+        with(State::Failed, "2026-12-31T12:00:20Z"),
+        with(State::Running, "2026-12-31T08:00:00Z"),
+    ] {
+        assert!(!asked.waits(&answered, pressed + Duration::seconds(20)));
+    }
+
+    // Before the first release there is no `status`: the first the program
+    // writes is its answer.
+    let asked = Asked::of(&Folder::default(), pressed);
+    assert!(asked.waits(&Folder::default(), pressed + Duration::seconds(30)));
+    assert!(!asked.waits(
+        &with(State::Failed, "2026-12-31T12:00:20Z"),
+        pressed + Duration::seconds(30)
+    ));
 }
