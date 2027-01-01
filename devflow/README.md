@@ -4713,7 +4713,7 @@ This platform's own start, `.devflow/start.sh`, is the example. Without `DEVFLOW
 `http://localhost:8000` for that host alone, as the check's pictures need; with it, every service in
 `infra/services.json` is given it as its `public_origin` and Caddy listens on port 8000 for any host.
 The core's cookies need https, which the address has. With `DEVFLOW=1` it makes `demo@example.com`,
-with a made up password of 21 characters, `login_user` and `login_password` in `.devflow/lib.sh`,
+with a made up password of 21 characters, the `login` of its `project.json`,
 with an invite from `platform_core invite` and the registration form, as a person registers, so
 nothing in the core changes for it; then runs `demo/seed`, when the file is there and may be run,
 from the repository's top, with `DEMO_ORIGIN`, the origin,
@@ -4727,12 +4727,9 @@ environment holds, so its banner "Fake GitHub. Nothing here is real." shows in t
 a copy does, behind a Caddy that plays the node at `https://try.test:8443`, and as before; Dev
 flow's check runs them after its lanes whenever e2e runs its whole suite.
 
-Its `project.json` names no `login` yet. The Dev flow that tries a change to `.devflow/` is the
-released one, and one released before `login` refuses a `project.json` that has it, so no check of
-this project would run. So the account is in `.devflow/lib.sh` for now, and the card "Try it" shows
-no login until `project.json` names it, with the same user and password, once the Dev flow that
-reads it is released; `login_user` and `login_password` take `project.json`'s `login` once it is
-there.
+Its `project.json` names that `login`, `demo@example.com` with `try-it-before-merging`, so the card
+"Try it" shows it; `login_user` and `login_password` read it from there, and fall back to the same
+account in `.devflow/lib.sh` for a `project.json` that names none.
 
 The routes, the user's, in `CopyEndpoints`:
 

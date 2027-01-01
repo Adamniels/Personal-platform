@@ -88,6 +88,20 @@ log_in() {
   sed -n -E 's/^[Ss]et-[Cc]ookie: ([^=]+)=[^;]+.*/ \1/p' "$work/headers" | tr -d '\r\n'
 }
 
+# --- The made up login, which needs no platform -----------------------------------------------
+
+# project.json itself names the login the card "Try it" shows, so login_user and login_password
+# read it from there, and lib.sh's fallback, set to something else here, is not what they give.
+current=the_project_file_names_the_made_up_login
+got="$(
+  DEMO_LOGIN_USER=fallback@example.com
+  DEMO_LOGIN_PASSWORD=fallback
+  printf '%s %s' "$(login_user)" "$(login_password)"
+)"
+[ "$got" = "demo@example.com try-it-before-merging" ] \
+  && pass "project.json names demo@example.com with try-it-before-merging" \
+  || fail "login_user and login_password read '$got', not project.json's demo@example.com try-it-before-merging"
+
 # --- With DEVFLOW=1 and an origin, as a copy starts -------------------------------------------
 
 # A seed that says what it was given, unless the repository has its own, which then runs for real.
