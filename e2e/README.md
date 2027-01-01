@@ -109,7 +109,7 @@ uv run pytest --part 2/4
   both to a `docker compose ... exec -T backup`; without them a test that needs the file fails
   saying so. No test helper is in the backup image.
 - `release_files` is a function: `release_files(files)` writes the release program's files that
-  Settings › Release reads, `available`, `status` and `history`, from a dictionary of each name and
+  Settings › Release reads, `available`, `status`, `history` and `log`, from a dictionary of each name and
   its text, each by renaming a temporary file into place as the program does, and removes those the
   dictionary leaves out, and the `request` the core writes with them; what the folder held is put
   back after the test. `release_request()` reads that `request`, or None, as the program would.

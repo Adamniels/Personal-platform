@@ -744,6 +744,11 @@ button says "Releasing…", `aria-busy`, and Cancel is `aria-disabled` and Cance
 backdrop do nothing until the answer replaces the page, as the dialog rule of `design/DESIGN.md`
 says. Without it the buttons open nothing, so releasing from the page needs the script.
 
+**Following a release has one, `/assets/release-follow.js`**, served the same way, and loaded only
+by Settings › Release while a release runs or a request waits, see "Following a release" under
+"The release page". No inline script: without it the page shows the release as it was when it was
+loaded, with a Reload link.
+
 
 **Where this stops being the right tool**, written down now so it is recognised rather than
 discovered. It holds while the front page is something you read and click through. The moment you
@@ -919,10 +924,10 @@ folder they share, see "Releasing from a page" in `infra/hosted/README.md` for t
 files. Top to bottom: **Running**, the running commit's first 12 characters in the mono font, when
 it was released and the previous release; **New on main**, the newest `main` and each merge since
 what runs, its subject and its commit, or "Nothing new since the running release"; **Last
-release**, its state as a status label, released in Done's look, running in Running's, rolled back
-in Needs you's and failed in Failed's, each with its own word, then its commit, when it started and
-ended, and its message, or "No release has run from this page yet." while there is no `status`;
-then when `main` was last checked. Each time is relative, with the exact time in UTC in its
+release**, its state as the design's status label, released as Done, running as Running, rolled
+back as Needs you and failed as Failed, then its commit, when it started and, once it has, ended,
+and how it went, see "Following a release" below, or "No release has run from this page yet."
+while there is no `status`; then when `main` was last checked. Each time is relative, with the exact time in UTC in its
 `title`, as the backup line's. Release, the page's one primary button, is the action of New on
 main, and "Release <previous, 12 characters> again", a secondary one, the action of Running, see
 "Releasing" below. Like every core page under Settings it needs a user's session and names no
@@ -935,8 +940,9 @@ Unset, as on the laptop, the page says "Releasing from this page is not set up o
 reads nothing; a relative path stops startup naming the setting. The browser tests' stacks set it
 to a folder of their own, see "The test stack's releases folder" in `e2e/README.md`. Each time the
 page is asked for, `releases::read` in `src/releases.rs` reads `available`, `status` and `history`
-once each, at most 64 KiB of each, `history` its last 64 KiB since it only grows, and only a
-regular file, so a pipe or a folder at the path is never waited on. Each line is a key and its
+once each, at most 64 KiB of each, `history` its last 64 KiB since it only grows, and `log` as
+"Following a release" says, and only a regular file, so a pipe or a folder at the path is never
+waited on. Each line is a key and its
 value after the first space: a key the core does not know is ignored, a value that is missing or
 does not read, a commit that is not 40 lowercase hex or a time that is not RFC 3339, is "not
 known", and a line the limit cuts is left out. A file that is missing, cannot be read, or holds no
@@ -985,7 +991,39 @@ reload never posts again; the program takes the request at its next start, withi
 write that fails is logged, the temporary file removed, and the page says the core could not write
 in the folder. Two askings at the same moment can both pass the checks, and the rename leaves one
 request of the two, each a commit the program would take; the program refuses anything else
-itself. Following the release on the page is the next card's.
+itself.
+
+**Following a release.** `GET /settings/release/status` answers how the release goes as JSON,
+with `Cache-Control: no-store`: `state`, `commit`, `step`, `started`, `ended`, `exit` and
+`message` as `status` has them, each null when it is not known, the times in RFC 3339; `log`, the
+last 200 lines of the folder's `log`, read from its last 64 KiB; `steps`, each `==> ` line of the
+whole log, without it, read in pieces up to 64 MiB so a long build's output never hides the first
+steps; and `requested`, whether a `request` waits. It takes a `Session`, as the page does, so an
+agent token, in the cookie or the header, is sent to the deciding endpoint as from the page, and
+without the setting it is 404. While a release runs the last release's card shows its steps as an
+ordered list, the newest last and it alone marked Running, the last `release:` line under them, and
+the log under a native `details`, "Technical details"; the card then takes a row of its own. While
+a release runs or a request waits, the card carries `data-follow` and `data-started`, the release's
+`started`, and the page loads `/assets/release-follow.js`: 3 seconds after the page loads, and 3
+seconds after each answer, never while one is awaited, it asks the status route. While the same
+release runs it redraws the steps, the message and the log in place; once nothing runs and no
+request waits, or another release has started, it loads the page again, without its query, so
+"Release asked for" is not said twice, and stops, the page then showing how the release ended and
+what can be released now from the same files. An answer that fails, is not 200 or is not the JSON,
+or takes longer than 10 seconds, as while the platform restarts during the release, shows "The
+platform is restarting…" and the asking goes on, never an error, until it answers again. Without
+JavaScript the card says it shows the release as it was when the page was opened, with a Reload
+link. Each ending, as "Releasing" in `infra/hosted/README.md` says what it means:
+
+- **released**, Done: "<the commit's 12 characters> is running."
+- **rolled back**, Needs you: "The new version did not answer, so <what runs, 12 characters> is
+  running again.", then the message, `release.sh`'s "rolled back: …";
+- **failed**, Failed: the message, and, when a `release:` line of the log or the message names "the
+  backup taken", as `release.sh` does after a failed migration or when the database is ahead of the
+  previous version, "Read 'Releasing' in infra/hosted/README.md before releasing again."
+
+Each shows the log under "Technical details". Telling the owner when a release is done waits for
+the notifications service.
 
 
 ---

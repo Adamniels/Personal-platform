@@ -358,6 +358,24 @@ within a minute.": the program takes it at its next start, by `WatchPaths` or th
 An agent token never reaches the page or its `POST`, at any level. See "The release page" in
 `Core/docs/core-architecture.md` for each check and what it answers.
 
+**Following it on the page.** While a release runs, or a request waits, the page asks the core for
+`status` and `log` every 3 seconds and shows `release.sh`'s steps as they come, the newest last and
+marked Running, with the log under "Technical details". While the platform restarts during the
+release nothing answers, and the page says "The platform is restarting…" and keeps asking until it
+answers again. Then it shows how the release ended, as "Releasing" above says what each means:
+
+- **Done**, released: "<the commit's 12 characters> is running." Nothing to do.
+- **Needs you**, rolled back: "The new version did not answer, so <previous> is running again.",
+  and the message. Nothing was recorded; read the failed release's logs, as "Releasing" says,
+  before releasing it again.
+- **Failed**: the message, `release.sh`'s last `release:` line. Before step 7 nothing was started
+  or stopped and the previous release still serves. When the release named a backup, after a
+  failed migration or when the database is ahead of the previous version, the page adds "Read
+  'Releasing' in infra/hosted/README.md before releasing again.", since going back may mean
+  restoring that backup. The log under "Technical details" has every `release:` line.
+
+The page does not tell anyone when a release is done; it shows it to whoever has it open.
+
 **What a start does.** The program starts when `request` changes and every 60 seconds, and its log
 says which. Each start:
 

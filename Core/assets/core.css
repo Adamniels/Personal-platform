@@ -1297,3 +1297,98 @@ a.worker-row:hover {
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 }
+
+/* The last release while it runs, or with a log to show, takes a row of its
+   own under the others, so its steps and log have the page's width. */
+.release > .card.release-last.wide {
+  flex: 1 1 100%;
+}
+
+/* A release's steps, in their order: plain rows, the current one with the
+   fill and its Running label on the right, as a list with one current row
+   is drawn in design/DESIGN.md. */
+.release .release-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inset-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release .release-step {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+}
+
+.release .release-step .step-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.release .release-step.current {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.release .release-step .status {
+  flex: none;
+}
+
+.release .release-outcome,
+.release .release-todo {
+  margin: 0;
+}
+
+.release .release-todo {
+  font-weight: 500;
+}
+
+.release .release-restarting {
+  margin: 0;
+  color: var(--info);
+  font-weight: 500;
+}
+
+.release .release-reload {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* The release's output under "Technical details": the browser's own
+   disclosure, the log in mono on the inset fill, wrapping so it never
+   scrolls the page sideways, and at most 24rem high. */
+.release .release-log summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.release .release-log pre {
+  box-sizing: border-box;
+  max-height: 24rem;
+  margin: var(--space-3) 0 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* As the program wrote it: the mono font would draw ==> as an arrow. */
+  font-variant-ligatures: none;
+}
+
+.release [hidden] {
+  display: none !important;
+}
