@@ -135,6 +135,25 @@ async fn the_settings_page_shows_the_account_and_the_system() {
     );
     assert!(page.body.contains("<h1>Settings</h1>"), "{}", page.body);
 
+    // First a card of one row, to the list of notifications, with the number
+    // the menu asked for: the page never calls the notification service.
+    let told_at = page
+        .body
+        .find(r#"<section class="card settings-told" aria-label="Notifications">"#)
+        .unwrap_or_else(|| panic!("no card Notifications: {}", page.body));
+    let told = &page.body[told_at..told_at + page.body[told_at..].find("</section>").unwrap()];
+    assert!(
+        told.contains(concat!(
+            r#"<a href="/notifications"><span class="row-words">"#,
+            r#"<span class="row-name">Notifications</span>"#,
+            r#"<span class="hint">What the platform has told you</span></span>"#,
+            "<platform-unread></platform-unread>"
+        )),
+        "{told}"
+    );
+    assert_eq!(told.matches("<li>").count(), 1, "{told}");
+    assert!(told_at < page.body.find("account-title").unwrap());
+
     let account = section(&page.body, "account-title");
     assert!(account.contains(&format!("{id}@example.com")), "{account}");
     for (href, name) in [
@@ -151,16 +170,17 @@ async fn the_settings_page_shows_the_account_and_the_system() {
         account.contains("<platform-theme></platform-theme>"),
         "{account}"
     );
-    // In the card's order: the password, the keys, notifications, the theme, then logging out.
+    // In the card's order: the password, the keys, notification settings, the theme, then
+    // logging out.
     let at = |what: &str| account.find(what).unwrap();
     assert!(at("/settings/password") < at("/settings/agents"));
     assert!(
         account.contains(concat!(
             r#"<a href="/notifications/settings"><span class="row-words">"#,
-            r#"<span class="row-name">Notifications</span>"#,
+            r#"<span class="row-name">Notification settings</span>"#,
             r#"<span class="hint">Choose what the platform tells you about</span>"#
         )),
-        "no Notifications row: {account}"
+        "no Notification settings row: {account}"
     );
     assert!(at("/settings/agents") < at("/notifications/settings"));
     assert!(at("/notifications/settings") < at("<platform-theme>"));
