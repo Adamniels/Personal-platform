@@ -126,6 +126,26 @@ internal sealed class Api : IAsyncDisposable
         Assert.True(answer.Status == StatusCodes.Status204NoContent, answer.Text);
     }
 
+    /// <summary>A notification as <paramref name="key"/>'s source sends it: to the token's user,
+    /// in the group <c>stopped</c>, now, unless <paramref name="change"/> says otherwise.</summary>
+    public Task<Answer> Notify(string key, string id, Action<JsonObject>? change = null)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = id,
+            ["group"] = "stopped",
+            ["to"] = Me.ToString(),
+            ["title"] = $"Card {id} stopped",
+            ["body"] = "Its check failed twice.",
+            ["path"] = "/devflow/cards/1",
+        };
+        change?.Invoke(body);
+        return AsSource(key, "POST", "/notifications/api/source/notifications", body);
+    }
+
+    /// <summary>Every notification's row, by source, its id and user.</summary>
+    public Task<List<Row>> Rows() => AsAdmin<Row>($"{Row.Select} ORDER BY source, source_id, user_id");
+
     public Task<Answer> Get(string pathAndQuery) => Call("GET", pathAndQuery);
 
     public Task<Answer> Post(string path, JsonNode? body = null, string userAgent = ChromeOnMac) => Call("POST", path, body, userAgent);
@@ -218,4 +238,9 @@ internal sealed record Answer(int Status, string? ContentType, JsonNode? Body, s
     /// <summary>The fields a 422's problem document names, from its <c>errors</c>.</summary>
     public IEnumerable<string> Fields =>
         Body?["errors"]?.AsObject().Select(pair => pair.Key) ?? [];
+}
+/// <summary>A notification's row as the tests read it, past every policy.</summary>
+internal sealed record Row(Guid UserId, string Source, string SourceId, string GroupKey, string Title, string? Slot, string State)
+{
+    public const string Select = "SELECT user_id AS UserId, source AS Source, source_id AS SourceId, group_key AS GroupKey, title AS Title, slot AS Slot, state AS State FROM notifications";
 }

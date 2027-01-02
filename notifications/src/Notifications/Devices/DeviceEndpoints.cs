@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 using Notifications.Api;
 using Notifications.Push;
+using Notifications.Sending;
 using Notifications.Settings;
 
 using Npgsql;
@@ -111,6 +112,9 @@ public static class DeviceEndpoints
         var name = DeviceName.From(context.Request.Headers.UserAgent.ToString());
         var (device, inserted) = await db.InUserTransaction(user, async transaction =>
         {
+            // Turning on a device makes the account a recipient, see "Who it is for" in
+            // notifications/README.md.
+            await Recipients.Record(transaction, user, now, cancellationToken);
             // One endpoint is one device: turning it on again takes the keys the browser gives
             // now and clears off_at, keeping its id, name and when it was first added.
             var row = await transaction.Connection!.QuerySingleAsync<(Guid Id, bool Inserted)>(new CommandDefinition(
