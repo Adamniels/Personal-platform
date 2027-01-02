@@ -147,14 +147,20 @@ and POST /notifications/api/source/notifications, a failed attempt and the warni
 made, due 26 hours after each attempt, with the backup job's own key, five seconds and at most two
 tries each. Without an answer the backup goes on, its result unchanged, and the next attempt sends
 again.
+
+Release program → notifications: PUT /notifications/api/source/groups, its one group, and right
+after it POST /notifications/api/source/notifications, how a release asked for on the page ended,
+with the release program's own key, through the proxy's published address, once the release has
+ended and its lock is let go, five seconds and at most six tries ten seconds apart. Without an
+answer the release has ended just the same, and the page says how.
 ```
 
 The direction has no circle: the brain calls no feature, the notification service calls none back,
 and nothing calls the MCP service. How
 Review sends it is "What Review tells the brain" in `review/README.md`, how the MCP service
-calls the others is "Calling the services" in `agents/README.md`, and how Dev flow and the backup job
-tell the owner is "Telling the owner" in `devflow/README.md` and "Telling the owner" under "Backups" in
-`infra/hosted/README.md`.
+calls the others is "Calling the services" in `agents/README.md`, and how Dev flow, the backup job
+and the release program tell the owner is "Telling the owner" in `devflow/README.md`, and under
+"Backups" and "Releasing from a page" in `infra/hosted/README.md`.
 
 Nothing enforces any of this cryptographically today. The session is one cookie valid at every
 feature, so a feature backend receives a credential it could replay against any other one. Per

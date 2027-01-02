@@ -84,7 +84,7 @@ service and to its source, under the name the source knows it by:
 | --------------- | --------------------------- | ----------------------------- |
 | Dev flow        | `NOTIFICATIONS_KEY_DEVFLOW` | `DEVFLOW_NOTIFICATIONS_KEY`, with `DEVFLOW_NOTIFICATIONS_URL` |
 | The backup job  | `NOTIFICATIONS_KEY_BACKUP`  | `BACKUP_NOTIFICATIONS_KEY`, with `BACKUP_NOTIFICATIONS_URL` |
-| The release program | `NOTIFICATIONS_KEY_RELEASE` | read by the program from `infra/hosted/.env`, a later card |
+| The release program | `NOTIFICATIONS_KEY_RELEASE` | read by the program from the clone's `infra/hosted/.env`, see "Telling the owner" under "Releasing from a page" in `infra/hosted/README.md` |
 
 Each is `ntf_` followed by 48 lowercase hex characters, made with
 `printf 'ntf_%s\n' "$(openssl rand -hex 24)"`. The service refuses to start when one is missing or
