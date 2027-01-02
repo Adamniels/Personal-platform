@@ -23,6 +23,7 @@ public sealed class PageTests : IAsyncLifetime
     [Theory]
     [InlineData("/notifications")]
     [InlineData("/notifications?from=bell")]
+    [InlineData("/notifications/settings")]
     public async Task ThePageAnswersTheAppWithAToken(string address)
     {
         var response = await Service.Get(address, Contract.Token);
@@ -67,6 +68,38 @@ public sealed class PageTests : IAsyncLifetime
 
         Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
         Assert.Equal(Harness.Asset, await Harness.Body(response));
+    }
+
+    [Fact]
+    public async Task TheServiceWorkerNeedsNoTokenAndIsRevalidated()
+    {
+        var response = await Service.Get("/notifications/sw.js");
+
+        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        // A browser registers only a worker served as JavaScript.
+        Assert.StartsWith("text/javascript", response.Response.ContentType, StringComparison.Ordinal);
+        Assert.Equal("no-cache", response.Response.Headers.CacheControl.ToString());
+        Assert.Equal(Harness.Worker, await Harness.Body(response));
+    }
+
+    [Fact]
+    public async Task TheServiceRefusesToStartWithoutItsWorker()
+    {
+        var build = Directory.CreateTempSubdirectory("notifications-web-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(build, "index.html"), Harness.IndexHtml);
+            Directory.CreateDirectory(Path.Combine(build, "assets"));
+            var settings = Harness.Defaults;
+            await using var database = UserDb.Unopened(NotificationsSettings.Service, settings.AppDatabase);
+            var refused = Assert.Throws<StartupException>(() => NotificationsApp.Build(settings, database, build));
+
+            Assert.Contains(Path.Combine(build, "sw.js"), refused.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(build, recursive: true);
+        }
     }
 
     [Fact]

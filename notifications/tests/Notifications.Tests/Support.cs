@@ -151,6 +151,7 @@ internal sealed class Harness : IAsyncDisposable
     public const string IndexHtml = "<!doctype html><title>Notifications</title><div id=\"root\"></div>\n";
     public const string Asset = "console.log(\"notifications\");\n";
     public const string AssetName = "index-abc123.js";
+    public const string Worker = "self.addEventListener(\"push\", () => {});\n";
 
     /// <summary>Made up keys, one per source, of the form the settings take; no secret.</summary>
     public const string DevflowKey = "ntf_0000000000000000000000000000000000000000000d0f10";
@@ -172,6 +173,9 @@ internal sealed class Harness : IAsyncDisposable
     }
 
     public TestServer Server => _app.GetTestServer();
+
+    /// <summary>The app's own services, for a test that reads what it holds.</summary>
+    public IServiceProvider Services => _app.Services;
 
     /// <summary>Every route the app maps, for a test that covers each one, a later one included.</summary>
     public IEnumerable<RouteEndpoint> Routes =>
@@ -199,12 +203,15 @@ internal sealed class Harness : IAsyncDisposable
         Directory.CreateDirectory(System.IO.Path.Combine(root, "assets"));
         File.WriteAllText(System.IO.Path.Combine(root, "index.html"), IndexHtml);
         File.WriteAllText(System.IO.Path.Combine(root, "assets", AssetName), Asset);
+        File.WriteAllText(System.IO.Path.Combine(root, "sw.js"), Worker);
         return root;
     }
 
     /// <param name="database">The door the app uses, disposed with the harness. Without one it is
     /// never opened: the test takes no database, and no route it calls uses one.</param>
-    public static async Task<Harness> Start(NotificationsSettings? settings = null, long? clockAt = null, UserDb? database = null)
+    /// <param name="services">Registers what the test stands in for before the app does, such as
+    /// the push service's HTTP client, which the app then keeps.</param>
+    public static async Task<Harness> Start(NotificationsSettings? settings = null, long? clockAt = null, UserDb? database = null, Action<IServiceCollection>? services = null)
     {
         var webRoot = MakeBuild();
         var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(clockAt ?? Contract.IssuedAt));
@@ -217,6 +224,7 @@ internal sealed class Harness : IAsyncDisposable
             builder.Services.AddSingleton<TimeProvider>(time);
             // Registered first, so AddPlatformAuth keeps it rather than reaching a real core.
             builder.Services.AddSingleton(core.Cache(time));
+            services?.Invoke(builder.Services);
         });
         await app.StartAsync();
         return new Harness(app, core, database, webRoot, time);

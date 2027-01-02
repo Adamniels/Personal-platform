@@ -1,8 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+using Notifications.Devices;
 using Notifications.Health;
 using Notifications.Pages;
+using Notifications.Push;
 using Notifications.Settings;
 
 using PlatformAuth;
@@ -52,6 +56,15 @@ public static class NotificationsApp
         // Registered as instances, so the container hands them out and never disposes them.
         builder.Services.AddSingleton(database);
         builder.Services.AddSingleton(settings.Sources);
+        // The key a browser subscribes with and Web Push is signed with; with fake push and none
+        // set, one made for this process, see "How it pushes" in notifications/README.md.
+        builder.Services.AddSingleton(settings.Vapid ?? VapidKey.Generate());
+        // How a notification reaches a device, see "Sending" in notifications/README.md. Added only
+        // when a test has not stood in for them first.
+        builder.Services.TryAddSingleton(_ => new PushHttp());
+        builder.Services.TryAddSingleton<IPushSender>(services => settings.Push == PushMode.Web
+            ? new WebPushSender(services.GetRequiredService<PushHttp>(), settings.Vapid!, settings.PublicOrigin, services.GetRequiredService<TimeProvider>())
+            : new FakePushSender());
         if (settings.ExposeOpenApi)
         {
             builder.Services.AddNotificationsOpenApi();
@@ -67,6 +80,7 @@ public static class NotificationsApp
         app.UseAuthorization();
 
         app.MapHealth();
+        app.MapDevices();
         app.MapPages(webRoot);
         if (settings.ExposeOpenApi)
         {

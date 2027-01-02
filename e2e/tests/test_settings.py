@@ -49,7 +49,13 @@ def test_settings_leads_to_every_account_page(
     system = card(page, "System")
     expect(account.get_by_text(email, exact=True)).to_be_visible()
     expect(account.locator("li")).to_have_text(
-        ["Change password", "Agent keys", re.compile("^(Light|Dark) mode$"), "Log out"]
+        [
+            "Change password",
+            "Agent keys",
+            re.compile("^Notifications"),
+            re.compile("^(Light|Dark) mode$"),
+            "Log out",
+        ]
     )
     expect(system.get_by_role("link")).to_have_text(
         [re.compile("^Release"), "Login check (Canary)"]
