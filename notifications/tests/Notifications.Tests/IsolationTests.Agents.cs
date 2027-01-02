@@ -49,7 +49,9 @@ public sealed partial class IsolationTests
         foreach (var (method, path, anonymous) in routes)
         {
             var asAgent = await service.Send(method, path, token: null, ("Authorization", $"Bearer {Contract.Agent(level)}"));
-            var withNone = await service.Send(method, path);
+            // Without a token as a browser sends it, with the platform's Origin, so a route that
+            // changes state is compared on the token and not refused by the Origin check first.
+            var withNone = await service.Send(method, path, token: null, ("Origin", Harness.Defaults.PublicOrigin));
 
             // A route that takes no token at all, health, answers an agent as it answers anyone.
             if (!anonymous)

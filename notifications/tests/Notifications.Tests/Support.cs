@@ -173,6 +173,9 @@ internal sealed class Harness : IAsyncDisposable
 
     public TestServer Server => _app.GetTestServer();
 
+    /// <summary>The app's own services, for a test that reads what it holds.</summary>
+    public IServiceProvider Services => _app.Services;
+
     /// <summary>Every route the app maps, for a test that covers each one, a later one included.</summary>
     public IEnumerable<RouteEndpoint> Routes =>
         _app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();
@@ -204,7 +207,9 @@ internal sealed class Harness : IAsyncDisposable
 
     /// <param name="database">The door the app uses, disposed with the harness. Without one it is
     /// never opened: the test takes no database, and no route it calls uses one.</param>
-    public static async Task<Harness> Start(NotificationsSettings? settings = null, long? clockAt = null, UserDb? database = null)
+    /// <param name="services">Registers what the test stands in for before the app does, such as
+    /// the push service's HTTP client, which the app then keeps.</param>
+    public static async Task<Harness> Start(NotificationsSettings? settings = null, long? clockAt = null, UserDb? database = null, Action<IServiceCollection>? services = null)
     {
         var webRoot = MakeBuild();
         var time = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(clockAt ?? Contract.IssuedAt));
@@ -217,6 +222,7 @@ internal sealed class Harness : IAsyncDisposable
             builder.Services.AddSingleton<TimeProvider>(time);
             // Registered first, so AddPlatformAuth keeps it rather than reaching a real core.
             builder.Services.AddSingleton(core.Cache(time));
+            services?.Invoke(builder.Services);
         });
         await app.StartAsync();
         return new Harness(app, core, database, webRoot, time);

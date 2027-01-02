@@ -72,6 +72,14 @@ public sealed class VapidKey
         return new VapidKey(Base64Url.EncodeToString(point), Base64Url.EncodeToString(parameters.D!));
     }
 
+    /// <summary>A key made for this process alone, for <see cref="PushMode.Fake"/> without a key
+    /// set: a browser still subscribes with a public key, and nothing is signed with it.</summary>
+    public static VapidKey Generate()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return Parse(Convert.ToBase64String(key.ExportECPrivateKey()));
+    }
+
     /// <summary>The public half only.</summary>
     public override string ToString() => $"VapidKey {{ PublicKey = {PublicKey} }}";
 }
