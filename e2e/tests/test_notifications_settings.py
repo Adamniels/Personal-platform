@@ -192,10 +192,14 @@ def test_i_turn_on_notifications_and_send_a_test(
     expect(row.get_by_role("status")).to_have_text(re.compile(r"^Sent\."))
     capture(page, "notifications-settings-on-with-a-device")
 
-    # The list of notifications leads here until it exists.
+    # The list of notifications leads here from its Settings, at its top
+    # right; with a device on, its empty state has no way to turn one on.
     page.goto("/notifications")
     main = page.get_by_role("main")
-    main.get_by_role("link", name="Notification settings").click()
+    expect(main.get_by_text("Nothing yet")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    expect(main.get_by_role("link", name="Turn on notifications")).to_have_count(0)
+    main.get_by_role("link", name="Settings").click()
     expect(page).to_have_url(f"{base_url}/notifications/settings")
 
 

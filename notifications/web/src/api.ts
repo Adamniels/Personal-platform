@@ -56,9 +56,11 @@ async function call<T>(
 	method: string,
 	path: string,
 	body?: unknown,
+	keepalive = false,
 ): Promise<T> {
 	const response = await fetch(`/notifications/api${path}`, {
 		method,
+		keepalive,
 		headers: body === undefined ? {} : { "Content-Type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
@@ -96,8 +98,9 @@ export const api: NotificationsApi = {
 				? "/notifications"
 				: `/notifications?before=${encodeURIComponent(before)}`,
 		),
+	// Kept alive, so a press on a row that leaves the page as it is sent does not end it.
 	markShown: (upTo) =>
-		call<void>("POST", "/notifications/read", { up_to: upTo }),
+		call<void>("POST", "/notifications/read", { up_to: upTo }, true),
 	markOne: (id) =>
 		call<Listed>("POST", `/notifications/${encodeURIComponent(id)}/read`),
 };

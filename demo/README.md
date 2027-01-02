@@ -32,6 +32,16 @@ only carries them through the routes:
   merged and an issue in the backlog. `trailnotes` has a stopped card. Two machines, `atlas` and
   `studio`, run a worker that works, one on hold, since its machine rebuilds it on the new recipe,
   and one that is free.
+- `notifications.json`, Notifications: Dev flow's five groups, as the Notifications feature lists
+  them, and eight made up notifications of Dev flow's, sent with Dev flow's own key,
+  `DEMO_NOTIFICATIONS_KEY`, through `PUT /notifications/api/source/groups` and
+  `POST /notifications/api/source/notifications`, see "How a feature sends a notification" in
+  `notifications/README.md`. Each leads to a page the copy has, a project named by
+  `{ledgerline}` or `{trailnotes}`, its id here. Those marked `read` are then read as the account,
+  by `POST /notifications/api/notifications/{id}/read`, as opening one does, so the list has some
+  new and some read. A source cannot set a time in the past, so all are sent when the seed runs,
+  today, and each id is the same on every run, so running it again sends nothing new. Without
+  `DEMO_NOTIFICATIONS_KEY` the seed says so and sends none.
 
 Times are counted back from when it runs, `days_ago`, so today and yesterday always have something.
 An id a route lets the caller choose is the same on every start: the fake world's repository ids

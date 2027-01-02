@@ -12,10 +12,11 @@ So far it starts, everywhere the platform does, with its database, its routes an
 the owner turns notifications on on a device at `/notifications/settings` and sends himself a test
 notification, see "Devices" and "Sending"; and a source says its groups, sends a notification, now
 or at a time, and replaces or takes back one not yet sent, which the loop sends to each device, see
-"How a feature sends a notification". The page for the list and the choices, and the first real
-source, come with the cards after this one. It is a service, not a feature: like the brain and the
-MCP service it is in `infra/services.json` and both Caddyfiles and not in `features.toml`, and its
-row in the menu comes with a later card.
+"How a feature sends a notification"; and the owner reads what he was told in the list at
+`/notifications`, see "The list". The choices of groups and the first real source come with the
+cards after this one. It is a service, not a feature: like the brain and the MCP service it is in
+`infra/services.json` and both Caddyfiles and not in `features.toml`, and its row in the menu comes
+with a later card.
 
 ## Why C#
 
@@ -42,10 +43,14 @@ once several small services would share such libraries.
 - `PUT /notifications/api/source/groups`, `POST /notifications/api/source/notifications` and
   `DELETE /notifications/api/source/waiting/{slot}?to=…`, a source's three, with its key and never
   a token, see "Sources" and "How a feature sends a notification".
-- `GET /notifications` and `GET /notifications/settings`, the pages, `web/`'s build, behind the
-  `Page` policy: without a session a `303` to `/auth/refresh?return_to=…`, the core's refresh. The
-  built files are under `/notifications/assets/`, and the service worker is
-  `/notifications/sw.js`, both with no token, and anything else under `/notifications` is `404`.
+- `GET /notifications/api/notifications`, `POST /notifications/api/notifications/read`,
+  `POST /notifications/api/notifications/{id}/read` and `GET /notifications/api/unread`, the
+  user's list, marking it read and the number of unread, see "The list".
+- `GET /notifications`, `GET /notifications/settings` and `GET /notifications/open/{id}`, the
+  pages, `web/`'s build, behind the `Page` policy: without a session a `303` to
+  `/auth/refresh?return_to=…`, the core's refresh. The built files are under
+  `/notifications/assets/`, and the service worker is `/notifications/sw.js`, both with no token,
+  and anything else under `/notifications` is `404`.
 
 Every request that changes state must carry the platform's own `Origin`, PlatformAuth's middleware
 in front of routing, but a source's, see "Sources". Its API is under `/notifications/api/`, port
@@ -198,6 +203,54 @@ with no user to know whose notifications to look at, as Dev flow's `poll_targets
 after that runs as the user through the door. Everyone may read it, but a row is added only as its
 own user, and the app can neither change nor remove one.
 
+## The list
+
+What the platform told the owner, at `/notifications`, is the notifications sent to him in the last
+30 days, the time one is kept, newest first by when it was sent. One that waits for its time, was
+replaced or taken back, or was in a group that was off when it was due, is not in it. The
+routes are users', `Listing/ListEndpoints.cs` in `src/Notifications/`, each the user's own through
+the door:
+
+- `GET /notifications/api/notifications`, `{"notifications": [...], "more": false}`, 50 at a time,
+  and with `?before=<id>`, the last one shown, the 50 before it; a `before` that is not in the list
+  is a `422` naming it. Each has its `id`, `title`, `body`, `path`, `source_name` and `group_name`,
+  the names its source gave, its group's key when the source no longer offers it, `sent_at`, and
+  `read_at`, null while it is new.
+- `POST /notifications/api/notifications/read`, `{"up_to": "<id of the newest shown>"}`, marks read
+  every one up to it in the list's order, and none newer, so one that came after the page read the
+  list stays new; `204`, `404` for an id the user does not have, `422` without one.
+- `POST /notifications/api/notifications/{id}/read`, opening one: `200` with it, its path to go on
+  to, `404` for one the user does not have, another's and one still waiting included.
+- `GET /notifications/api/unread`, `{"unread": n}`, those in the list not read, for the bell.
+
+One read keeps the time it was first read, `read_at`, from `migrations/0006_read.sql`. A `GET`
+never marks anything: marking is only ever one of the two `POST`s, behind the `Origin` check, as
+"How a feature authenticates" in `High-level/docs/feature-contract.md` requires. The one thing a
+`GET` changes is the account becoming a recipient, on a page and on the number of unread, see "Who
+it is for".
+
+**The page.** It lists them under day headings, "Today", "Yesterday" and the date, in the browser's
+time, 50 at a time with "Show more". A row is the whole link to the notification's path, with its
+title, its text, its source's name, its group and its time, and while it is new "New" on the right
+and its title heavier. Once the page has drawn the list it marks it read up to the newest it shows,
+and the marks stay until the owner leaves the page, so he sees what was new; back on it from a row,
+the list is read again and shows them read. A device's failure is not shown here: the devices on
+the settings page say which no longer receives. Empty, it says "Nothing yet. What the platform
+tells you about shows here for 30 days.", and, when no device is on, links to turning one on.
+"Settings", at the top right, is Notification settings.
+
+**The address that opens one.** A notification on a device opens
+`/notifications/open/<id>?path=<its path>`, which the loop puts in the message as its path, see
+"Sending". It is a page of the service, so a session that has run out gets the ordinary refresh,
+and it changes nothing as it is served: the page marks the notification read with
+`POST /notifications/api/notifications/{id}/read`, then replaces itself with the path the service
+answers, so going back does not come to it again. When marking fails it goes on to the path beside
+the id all the same, and an id that is unknown or another's goes to `/notifications`. Only ever a
+path on the platform: one that is not, whatever the query holds, is `/notifications`, by the same
+rule as the service worker's. A path so long that the address would pass 2000 characters is left
+out of it, and the page then goes on to the path the service answers. The test notification is not
+in the list, and opens `/notifications/settings` as before.
+
 ## How it pushes
 
 `NOTIFICATIONS_PUSH` says how a notification reaches a device: `fake`, the default, keeps it in
@@ -288,8 +341,9 @@ recipient through the door:
 
 A crash between sending and recording can send one twice, when its lease runs out; the
 notification's id is its `tag` on the device, so the device shows one. The message is the
-notification's id, title, body and path. Nothing it logs holds a title, a body or a key: ids and
-the push service's answer.
+notification's id, title and body, and for its path the address that opens it,
+`/notifications/open/<id>?path=<its path>`, which marks it read and goes on, see "The list".
+Nothing it logs holds a title, a body or a key: ids and the push service's answer.
 
 **Why not the WebPush package.** The card named `WebPush` 1.0.13 from NuGet for the encryption and
 the signing. That package sends only the drafts before the RFCs: `Content-Encoding: aesgcm` with
@@ -307,10 +361,12 @@ byte, and `PushTests` reads each message a stand in push service takes as the br
 
 `/notifications/sw.js`, scope `/notifications/`, built by Vite from `web/src/sw/worker.ts` to
 `web/dist/sw.js`, at that fixed name since a browser registers it by its address, and served with
-no token. It handles `push` and `notificationclick` and has no `fetch` handler, so it never stands
-between the browser and the platform. Every `push` shows a notification, with the message's id as
-its `tag`, so the same one delivered twice shows once, and one it cannot read shows all the same,
-since iOS takes the permission away from an app that stays silent. A press focuses the platform's
+no token. It is a build of its own, `vite build --mode worker` in `npm run build`, so it is one file
+that imports nothing, as a classic worker must be, though the page uses its functions too. It
+handles `push` and `notificationclick` and has no `fetch` handler, so it never stands between the
+browser and the platform. Every `push` shows a notification, with the message's id as its `tag`,
+so the same one delivered twice shows once, and one it cannot read shows all the same, since iOS
+takes the permission away from an app that stays silent. A press focuses the platform's
 window at the message's path, takes a window the worker controls there, or opens one; a path that
 does not begin with exactly one `/`, or holds a backslash, whitespace or a control character, opens
 `/notifications` instead, so a press only ever opens the platform. Its functions are in
@@ -359,9 +415,10 @@ applies them as the owner, with `NOTIFICATIONS_OWNER_DATABASE_URL`, through `Pla
 migrator, see `libs/dotnet/PlatformData/README.md`. The first holds only the default privileges, as
 Review's does, the second `devices`, see "Devices", the third `groups`, `group_choices` and
 `recipients`, the fourth `notifications` and the fifth `deliveries`, see "How a feature sends a
-notification", "Who it is for" and "Sending". Each table comes with the card that needs it, scoped
-by user through the door, `UserDb`, with row level security, which `IsolationTests` holds every
-table to but `groups` and `recipients`, the two exceptions it names, see "Who it is for".
+notification", "Who it is for" and "Sending", and the sixth the time one was read, see "The list".
+Each table comes with the card that needs it, scoped by user through the door, `UserDb`, with row
+level security, which `IsolationTests` holds every table to but `groups` and `recipients`, the two
+exceptions it names, see "Who it is for".
 
 ## The page
 
@@ -381,8 +438,11 @@ can be added to a Home Screen from here, see "The design folder" in `infra/READM
   the browser keeping the device's id to know which one it is. "Your devices" lists each with its
   name, when something was last sent to it and "Send a test"; one that is off says "No longer
   receives notifications. Turn it on again on that device."
-- `/notifications`, "Notifications", which leads to Notification settings until the list of what
-  the platform told the owner exists.
+- `/notifications`, "Notifications", the list of what the platform told the owner, reached from a
+  notification on a device until the bell, a later card, leads to it, and with its "Settings" to
+  Notification settings, see "The list".
+- `/notifications/open/<id>`, where a notification on a device leads, which marks it read and goes
+  on to its path, see "The list".
 
 ## The schema
 
