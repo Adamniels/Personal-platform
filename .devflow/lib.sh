@@ -264,10 +264,9 @@ platform_logs() {
 }
 
 # The made up account a start with DEVFLOW=1 makes, which a copy of a feature is tried with: no
-# secret, and never one, since it is shown to whoever tries the copy. It belongs in
-# .devflow/project.json's login, but the Dev flow that tries this project's recipe was released
-# before that field and refuses a project.json that has it, so until it knows the field the account
-# is written here; project.json's login, once it names one, wins.
+# secret, and never one, since it is shown to whoever tries the copy. It lives in
+# .devflow/project.json's login, which the card "Try it" shows; these are the fallback
+# login_user and login_password give for a project.json that names none.
 DEMO_LOGIN_USER=demo@example.com
 DEMO_LOGIN_PASSWORD=try-it-before-merging
 login_user() { jq -r --arg d "$DEMO_LOGIN_USER" '.login.user // $d' .devflow/project.json; }
