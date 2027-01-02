@@ -23,6 +23,7 @@ bad() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "     $2"; fail=$((fail + 1)); }
 FILES="infra/services.json infra/features.toml infra/Caddyfile
 infra/hosted/compose.yaml infra/hosted/Caddyfile infra/hosted/features.toml infra/hosted/.env.example
 Core/Dockerfile canary/Dockerfile Brain/Dockerfile review/Dockerfile devflow/Dockerfile agents/Dockerfile
+notifications/Dockerfile
 devflow/worker.Dockerfile infra/hosted/proxy/Dockerfile
 infra/hosted/check.sh"
 
@@ -218,7 +219,8 @@ check_env() {
 check_locked() {
   local root="$1" out
   out="$(cd "$root" && bash "$repo/scripts/ci/dockerfile.sh" unlocked Core/Dockerfile canary/Dockerfile \
-    Brain/Dockerfile review/Dockerfile devflow/Dockerfile devflow/worker.Dockerfile agents/Dockerfile infra/hosted/proxy/Dockerfile)"
+    Brain/Dockerfile review/Dockerfile devflow/Dockerfile devflow/worker.Dockerfile agents/Dockerfile \
+    notifications/Dockerfile infra/hosted/proxy/Dockerfile)"
   grep -v '^checked ' <<< "$out"
   [ "$(sed -n 's/^checked //p' <<< "$out")" = 0 ] && echo "no install found in any Dockerfile"
   return 0
