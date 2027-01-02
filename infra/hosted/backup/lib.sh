@@ -57,6 +57,25 @@ load_settings() {
     problems="$problems
   BACKUP_KEEP_LOCAL_DAYS is not a whole number of days, 1 or more"
 
+  # Where the job tells the owner a backup failed or is missing, see notify.sh: both, or neither,
+  # which sends nothing. The key goes into curl's config file in double quotes, and has the form
+  # every source's key has, so it holds nothing to escape.
+  BACKUP_NOTIFICATIONS_URL="${BACKUP_NOTIFICATIONS_URL:-}"
+  BACKUP_NOTIFICATIONS_KEY="${BACKUP_NOTIFICATIONS_KEY:-}"
+  if [ -n "$BACKUP_NOTIFICATIONS_URL" ] && [ -z "$BACKUP_NOTIFICATIONS_KEY" ]; then
+    problems="$problems
+  BACKUP_NOTIFICATIONS_KEY is not set, and BACKUP_NOTIFICATIONS_URL is: set both, or neither"
+  elif [ -z "$BACKUP_NOTIFICATIONS_URL" ] && [ -n "$BACKUP_NOTIFICATIONS_KEY" ]; then
+    problems="$problems
+  BACKUP_NOTIFICATIONS_URL is not set, and BACKUP_NOTIFICATIONS_KEY is: set both, or neither"
+  fi
+  [[ -z "$BACKUP_NOTIFICATIONS_URL" || "$BACKUP_NOTIFICATIONS_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] ||
+    problems="$problems
+  BACKUP_NOTIFICATIONS_URL is not an http or https origin, such as http://notifications:8086"
+  [[ -z "$BACKUP_NOTIFICATIONS_KEY" || "$BACKUP_NOTIFICATIONS_KEY" =~ ^ntf_[0-9a-f]{48}$ ]] ||
+    problems="$problems
+  BACKUP_NOTIFICATIONS_KEY is not ntf_ followed by 48 lowercase hex characters"
+
   if [ -n "$problems" ]; then
     echo "backup: stopped, the settings are not right, see infra/hosted/.env.example:$problems" >&2
     exit 1

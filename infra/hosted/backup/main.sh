@@ -12,13 +12,17 @@ lib=/usr/local/lib/backup
 case "${1:-schedule}" in
   schedule)
     . "$lib/backup.sh"
+    . "$lib/notify.sh"
     . "$lib/schedule.sh"
     load_settings
+    notify_start
     schedule
     ;;
   now)
     . "$lib/backup.sh"
+    . "$lib/notify.sh"
     load_settings
+    notify_start
     run_backup
     ;;
   restore)

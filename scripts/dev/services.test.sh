@@ -56,6 +56,10 @@ cat > "$repo/infra/services.json" <<EOF
         "name": "gamma", "owner": "gamma_owner", "app": "gamma_app",
         "owner_password": "GAMMA_OWNER_PASSWORD", "app_password": "GAMMA_APP_PASSWORD",
         "owner_url": "GAMMA_OWNER_DATABASE_URL"
+      },
+      "settings": {
+        "GAMMA_KEY": "SHARED_KEY", "GAMMA_OTHER_KEY": "SHARED_KEY", "GAMMA_PUSH": "GAMMA_PUSH",
+        "GAMMA_EMPTY": "EMPTY_SETTING"
       }
     }
   ]
@@ -69,6 +73,8 @@ ALPHA_OWNER_PASSWORD=owner-s3cret@x/y
 ALPHA_APP_PASSWORD=app-s3cret
 GAMMA_OWNER_PASSWORD=gamma-owner-s3cret
 GAMMA_APP_PASSWORD=gamma-app-s3cret
+SHARED_KEY=key-s3cret
+EMPTY_SETTING=
 EOF
 
 services="$repo/scripts/dev/services.sh"
@@ -170,6 +176,30 @@ same "start without app_url sets no app URL" "$(var GAMMA_APP_DATABASE_URL)" "(u
 
 svc run beta start
 same "start works for an entry without a database" "$rc $(var step) $(var PORT)" "0 start 9002"
+
+
+# The settings an entry names, from infra/.env, for its start alone.
+svc setting-vars
+same "setting-vars prints each variable of infra/.env a setting reads, once" "$rc $out" "0 EMPTY_SETTING
+GAMMA_PUSH
+SHARED_KEY"
+
+svc run gamma start
+same "start sets each setting under the name the service reads" "$(var GAMMA_KEY) $(var GAMMA_OTHER_KEY)" "key-s3cret key-s3cret"
+same "start leaves a setting infra/.env does not hold, or holds empty, unset" "$(var GAMMA_PUSH) $(var EMPTY_SETTING) $(var GAMMA_EMPTY)" "(unset) (unset) (unset)"
+same "start sets no variable of infra/.env under its own name" "$(var SHARED_KEY)" "(unset)"
+
+svc run gamma migrate
+same "migrate is given no setting" "$(var GAMMA_KEY)" "(unset)"
+
+svc run alpha start
+same "start gives one entry's settings to no other" "$(var GAMMA_KEY)" "(unset)"
+
+rm -f "$tmp/rec"
+out="$(cd / && GAMMA_KEY=the-callers RECORD_TO="$tmp/rec" bash "$services" run gamma start 2>&1)"
+printf '%s\n' "$out" >> "$all_output"
+rec="$(cat "$tmp/rec" 2>/dev/null)"
+same "start keeps a setting the caller sets" "$(var GAMMA_KEY) $(var GAMMA_OTHER_KEY)" "the-callers key-s3cret"
 
 # The origin, and the public_origin variable start sets from it.
 svc origin

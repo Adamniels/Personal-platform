@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · Platform</title>
+  {#- The web app manifest and the Home Screen icon, by which the platform
+      is added to a Home Screen, see "The design folder" in infra/README.md. #}
+  <link rel="manifest" href="/design/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/design/icons/apple-touch-icon.png">
   {#- The design files and the nav bar, served by the proxy from design/ and
       included the way a feature includes them, so the bar has one
       implementation. theme.js runs before the body, so a remembered theme

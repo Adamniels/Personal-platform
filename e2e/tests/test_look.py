@@ -87,6 +87,7 @@ PAGES = [
     Entry("release", "/settings/release", True, heading("Release")),
     Entry("log out", "/auth/logout", True, heading("Log out")),
     Entry("canary", "/canary", True, heading("Canary")),
+    Entry("notifications", "/notifications", True, text("Nothing yet")),
     Entry(
         "memory: about you",
         "/brain",

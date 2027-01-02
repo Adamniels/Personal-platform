@@ -45,11 +45,23 @@ def test_settings_leads_to_every_account_page(
     email = register_and_log_in(page, invite_code, base_url)
     open_settings(page, base_url)
 
+    told = card(page, "Notifications")
     account = card(page, "Account")
     system = card(page, "System")
+    # First the card of one row to the list of notifications, above the rest.
+    expect(told.locator("li")).to_have_count(1)
+    expect(told.get_by_role("link")).to_have_attribute("href", "/notifications")
+    told_box = told.bounding_box()
+    assert told_box is not None
     expect(account.get_by_text(email, exact=True)).to_be_visible()
     expect(account.locator("li")).to_have_text(
-        ["Change password", "Agent keys", re.compile("^(Light|Dark) mode$"), "Log out"]
+        [
+            "Change password",
+            "Agent keys",
+            re.compile("^Notification settings"),
+            re.compile("^(Light|Dark) mode$"),
+            "Log out",
+        ]
     )
     expect(system.get_by_role("link")).to_have_text(
         [re.compile("^Release"), "Login check (Canary)"]
@@ -58,6 +70,7 @@ def test_settings_leads_to_every_account_page(
     # Two cards side by side on desktop, stacked on phone.
     account_box, system_box = account.bounding_box(), system.bounding_box()
     assert account_box is not None and system_box is not None
+    assert told_box["y"] + told_box["height"] < account_box["y"]
     if viewport == "desktop":
         assert account_box["y"] == system_box["y"]
         assert account_box["x"] + account_box["width"] < system_box["x"]
@@ -65,7 +78,11 @@ def test_settings_leads_to_every_account_page(
         assert account_box["y"] + account_box["height"] < system_box["y"]
         assert account_box["x"] == system_box["x"]
     # Each row is pressed whole: as wide as its card's list.
-    for row in [*account.locator("li").all(), *system.locator("li").all()]:
+    for row in [
+        *told.locator("li").all(),
+        *account.locator("li").all(),
+        *system.locator("li").all(),
+    ]:
         pressed = row.locator("a, button")
         row_box, pressed_box = row.bounding_box(), pressed.bounding_box()
         assert row_box is not None and pressed_box is not None

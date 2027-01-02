@@ -73,6 +73,11 @@ jobs:
             echo CORE_APP_PASSWORD=ci-only-app
             echo BRAIN_OWNER_PASSWORD=ci-only-brain-owner
             echo BRAIN_APP_PASSWORD=ci-only-brain-app
+            # The notification service's sources' keys, made up and the same every run, which
+            # services.sh gives it and Dev flow as they start. No VAPID key: Web Push is faked.
+            echo NOTIFICATIONS_KEY_DEVFLOW=ntf_c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1
+            echo NOTIFICATIONS_KEY_BACKUP=ntf_c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2
+            echo NOTIFICATIONS_KEY_RELEASE=ntf_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3
           } > infra/.env
           for var in $(bash scripts/dev/services.sh password-vars); do
             grep -q "^$var=" infra/.env || echo "$var=ci-only-$(printf '%s' "$var" | tr '[:upper:]_' '[:lower:]-')" >> infra/.env

@@ -475,6 +475,7 @@ def test_the_pages_under_settings_have_a_path_back(
     for path, here, title in [
         ("/settings/agents", "Agent keys", "Agent keys"),
         ("/settings/password", "Change password", "Change your password"),
+        ("/notifications/settings", "Notification settings", "Notification settings"),
     ]:
         page.goto(path)
         drawn(page)
@@ -1014,9 +1015,10 @@ def test_the_menu_shows_home_memory_and_settings_when_the_nav_endpoint_fails(
             page.reload()
 
         expect(items(page)).to_have_text(in_order(page, []))
-        # Home, Memory and Settings on phone; the mark, Home and Settings on
-        # desktop, where Memory, a part with pages, is a button.
-        expect(nav(page).get_by_role("link")).to_have_count(3)
+        # Home, Memory and Settings on phone; the mark, Home, Notifications
+        # and Settings on desktop, where Memory, a part with pages, is a
+        # button. Notifications, like Settings, is the bar's own.
+        expect(nav(page).get_by_role("link")).to_have_count(4 if wide(page) else 3)
         settings = nav(page).get_by_role("link", name="Settings", exact=True)
         expect(settings).to_be_visible()
         expect(settings).to_have_attribute("href", "/settings")

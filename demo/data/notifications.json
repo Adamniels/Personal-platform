@@ -1,0 +1,23 @@
+{
+  "about": "Notifications: what Dev flow told Elin Marsh, sent with Dev flow's key, DEMO_NOTIFICATIONS_KEY, in Dev flow's five groups, as the Notifications feature lists them. A path names a project by {ledgerline} or {trailnotes}, its id in this copy, and each leads to a page the copy has. Each is sent when the seed runs, since a source cannot set a time in the past; those with read true are then marked read, so the list has some new and some read.",
+  "source": {
+    "name": "Dev flow",
+    "groups": [
+      {"key": "stopped", "name": "Something stopped", "description": "A project, a card or a setup stopped, or a project reached its daily budget.", "on_by_default": true},
+      {"key": "ready", "name": "Ready for you", "description": "A card or a feature waits for you to merge it, or a setup waits for you.", "on_by_default": true},
+      {"key": "answer", "name": "Needs an answer", "description": "A card asks before it starts or is too thin to build, or your GitHub link needs renewing.", "on_by_default": true},
+      {"key": "step", "name": "Your step", "description": "A step of yours can be done now.", "on_by_default": true},
+      {"key": "decision", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
+    ]
+  },
+  "notifications": [
+    {"id": "demo-hold-atlas-2", "group": "stopped", "title": "A worker is on hold", "body": "ledgerline-atlas-2 waits while atlas rebuilds it on the new recipe.", "path": "/devflow/machines", "read": true},
+    {"id": "demo-landed-11", "group": "ready", "title": "A card landed", "body": "#11 Invite someone to a household by email is in Budgets shared with a household.", "path": "/devflow/projects/{ledgerline}", "read": true},
+    {"id": "demo-merged-45", "group": "ready", "title": "A card is on main", "body": "#45 Round the totals to whole öre merged in ledgerline.", "path": "/devflow/projects/{ledgerline}", "read": true},
+    {"id": "demo-answered-12", "group": "answer", "title": "A card asked a question", "body": "#12 Split a budget between two people asked how to split an odd öre, and goes on with your answer.", "path": "/devflow/projects/{ledgerline}", "read": true},
+    {"id": "demo-merged-30", "group": "ready", "title": "A feature is on main", "body": "Import bank statements merged in ledgerline, with both its cards.", "path": "/devflow/projects/{ledgerline}", "read": false},
+    {"id": "demo-step-40", "group": "step", "title": "Your step can be done", "body": "#40 Renew the domain ledgerline.app: the domain runs out at the end of next month.", "path": "/devflow?item=step/{ledgerline}/40", "read": false},
+    {"id": "demo-ready-20", "group": "ready", "title": "A feature is ready to merge", "body": "A report for each month passed its review, with two decisions open.", "path": "/devflow?item=feature/{ledgerline}/20", "read": false},
+    {"id": "demo-stopped-7", "group": "stopped", "title": "A card stopped", "body": "#7 Export a hike as a GPX file in trailnotes reached the most turns a run may take.", "path": "/devflow?item=card/{trailnotes}/7", "read": false}
+  ]
+}

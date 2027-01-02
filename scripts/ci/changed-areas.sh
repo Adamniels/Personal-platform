@@ -11,10 +11,10 @@
 # until it has a rule of its own; changed-areas.test.sh fails for any tracked file no rule names.
 #
 #   documentation nothing reads  nothing: docs/, High-level/, desk/, a service's docs/, and the
-#                                README of devflow/, review/, agents/, e2e/, contracts/, infra/,
-#                                infra/hosted/, libs/dotnet/ and demo/. The READMEs of canary/, Brain/ and
-#                                libs/python/platform-auth/ are read by their pyproject.toml, so
-#                                they run as their folder does.
+#                                README of devflow/, review/, agents/, notifications/, e2e/,
+#                                contracts/, infra/, infra/hosted/, libs/dotnet/ and demo/. The
+#                                READMEs of canary/, Brain/ and libs/python/platform-auth/ are read
+#                                by their pyproject.toml, so they run as their folder does.
 #   a service's folder           its area and e2e, the folders and areas read from the manifest
 #                                through scripts/dev/services.sh; a C# service, its own C# tests.
 #                                A C# service's page, its web/, runs web and e2e and leaves the
@@ -30,6 +30,7 @@
 #                                every C# service and e2e. display/: the core, canary, every C#
 #                                service and e2e. brain/: the brain, Review, web and e2e. review/
 #                                and devflow/: that service, web and e2e. github/: Dev flow alone.
+#                                notifications/: the notification service, Dev flow, web and e2e.
 #   infra/services.json          everything, so a pull request cannot drop or rename its own
 #                                service to skip its checks
 #   infra/postgres/              the core, the brain, every C# service and e2e, whose jobs each run
@@ -152,7 +153,8 @@ place() {
   # Documentation nothing reads.
   case "$path" in
     docs/* | High-level/* | desk/* | \
-      devflow/README.md | review/README.md | agents/README.md | e2e/README.md | contracts/README.md | \
+      devflow/README.md | review/README.md | agents/README.md | notifications/README.md | \
+      e2e/README.md | contracts/README.md | \
       infra/README.md | infra/hosted/README.md | libs/dotnet/README.md | demo/README.md) doc=true ;;
   esac
   while read -r dir area; do
@@ -193,6 +195,8 @@ place() {
       contracts/review/*) one_dotnet review; web=true; e2e=true; named=true ;;
       contracts/devflow/*) one_dotnet devflow; web=true; e2e=true; named=true ;;
       contracts/github/*) one_dotnet devflow; named=true ;;
+      # The notification service serves it, and Dev flow, the first C# source, calls it.
+      contracts/notifications/*) one_dotnet notifications; one_dotnet devflow; web=true; e2e=true; named=true ;;
       scripts/* | .claude/* | AGENTS.md | CLAUDE.md) scripts=true; named=true ;;
       .devflow/*)
         if [ "$worker" = true ]; then unnamed=true; else scripts=true; one_dotnet devflow; fi

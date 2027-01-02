@@ -16,6 +16,7 @@ folder it has no rule for runs everything, so a new contract needs a rule there:
 | `review/` | Review, the frontends, and Review's browser tests |
 | `devflow/` | Dev flow, the frontends, and Dev flow's browser tests |
 | `github/` | Dev flow's C# tests |
+| `notifications/` | the notification service, Dev flow, the frontends, and the browser tests of both |
 | this README | nothing |
 
 The browser tests of a service are the files its `e2e` globs in `infra/services.json` match and
@@ -194,6 +195,30 @@ UPDATE_CONTRACTS=1 dotnet test --filter "FullyQualifiedName~ContractTests"
 Without the variable the test only compares. The page's types in
 `devflow/web/src/api/schema.d.ts` are generated from this file, and its `schema.test.ts` fails when
 they are stale, see `devflow/README.md`.
+
+## notifications/
+
+The notification service's HTTP schema, what its sources and its page are written against. The
+service is C#, so this is the same pin as `review/`, and Dev flow, its first C# source, runs with a
+change here.
+
+- `openapi.json`: the OpenAPI document the service generates with `Microsoft.AspNetCore.OpenApi`, at
+  `GET /notifications/api/openapi.json`, with keys sorted, a two space indent and a trailing
+  newline. The route is mapped only when `NOTIFICATIONS_EXPOSE_OPENAPI=1`, for the test and for
+  regenerating this file, so the running service serves it nowhere. It holds the page's routes,
+  tagged `Notifications`, and the three a source calls, tagged `Sources`, under
+  `/notifications/api/source/`: `PUT groups`, `POST notifications` and `DELETE waiting/{slot}`,
+  each with `Authorization: Bearer ntf_…`. A source is written against these, whatever its
+  language: the backup job and the release program, in shell, against the routes and their
+  answers, and a C# source, Dev flow first, against the schema, through a client Kiota generates
+  from it, whose `NotificationsClientTests` fail until it is regenerated after a change to the
+  source routes, see "Telling the owner" in `devflow/README.md`. What each field means, its limits
+  and how `id` and `slot` behave, is "How a feature sends a notification" in
+  `notifications/README.md`.
+
+The service's `ContractTests` checks that it still generates these bytes, and that the running
+service serves no schema; `UPDATE_CONTRACTS=1` regenerates the file, whose diff is reviewed. See
+"The schema" in `notifications/README.md`.
 
 ## github/
 

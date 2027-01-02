@@ -11,6 +11,7 @@ from pathlib import Path
 from seeding.client import Session
 from seeding.devflow import fill_devflow
 from seeding.keepalive import start_in_background
+from seeding.notifications import fill_notifications
 from seeding.review_and_memory import fill_memory, fill_review
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -92,5 +93,9 @@ def main(environ: Mapping[str, str]) -> int:
         kept["url"] = devflow_address(environ)
         pid = start_in_background(kept, log)
         print(f"demo/seed: keeps the workers heard from, pid {pid}, log {log}")
+    print("demo/seed: Notifications", flush=True)
+    fill_notifications(
+        session, load("notifications"), environ.get("DEMO_NOTIFICATIONS_KEY")
+    )
     print("demo/seed: filled", flush=True)
     return 0

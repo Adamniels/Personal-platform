@@ -56,17 +56,31 @@ free_ports() {
   done
 }
 
-# write_infra_env: infra/.env, which services.sh reads every database password from, as e2e.yml
-# writes it, one throwaway per variable the manifest names.
+# write_infra_env [web]: infra/.env, which services.sh reads every database password and setting
+# from, as e2e.yml writes it, one throwaway per password variable the manifest names; and the
+# notification service's settings, see "Settings" in notifications/README.md: each source's key,
+# made for this run alone, since a copy of a feature can be reached by others, and which services.sh
+# also gives Dev flow as its own; and how it pushes, fake, in memory, or with `web` real Web Push,
+# signed with a VAPID key made for this run alone.
 write_infra_env() {
-  local var
+  local var push="${1:-fake}"
   {
     echo "POSTGRES_PASSWORD=$SUPERUSER_PASSWORD"
     for var in $(bash scripts/dev/services.sh password-vars); do
       echo "$var=$(pw "$var")"
     done
+    for var in NOTIFICATIONS_KEY_DEVFLOW NOTIFICATIONS_KEY_BACKUP NOTIFICATIONS_KEY_RELEASE; do
+      echo "$var=ntf_$(openssl rand -hex 24)"
+    done
+    echo "NOTIFICATIONS_PUSH=$push"
+    if [ "$push" = web ]; then
+      echo "NOTIFICATIONS_VAPID_KEY=$(openssl ecparam -name prime256v1 -genkey -noout -outform DER | base64 | tr -d '\n')"
+    fi
   } > infra/.env
 }
+
+# infra_env_value <variable>: its value in infra/.env, for a caller to hand on, never print.
+infra_env_value() { grep "^$1=" infra/.env | tail -n 1 | cut -d= -f2-; }
 
 # pg_start: a throwaway Postgres 18 on 127.0.0.1:5432, its superuser postgres, then every script of
 # infra/postgres/initdb/ in order, as the postgres image runs them at its first start.

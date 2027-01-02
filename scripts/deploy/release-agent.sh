@@ -28,7 +28,10 @@
 #   5. runs the release taken: it copies itself and release.sh to a folder of mktemp -d, since
 #      release.sh checks another commit out in the clone, and the copy runs release.sh <commit>
 #      from the clone's root, with RELEASE_ROOT the clone, its output to `log`, `status` updated
-#      at each `==>` and `release:` line, and a line in `history` when it ends.
+#      at each `==>` and `release:` line, and a line in `history` when it ends;
+#   6. once the lock is let go, tells the owner how the release ended, through the notification
+#      service, with the key NOTIFICATIONS_KEY_RELEASE in the clone's infra/hosted/.env, see
+#      "Telling the owner" below.
 #
 # Every file written in the folder is written to a temporary file there and renamed into place,
 # so the core never reads half a file. The files and their lines are in "Releasing from a page".
@@ -101,6 +104,102 @@ newest_released() {
   awk -v except="${1:-}" '$3 == "released" && $2 != except { c = $2 } END { if (c != "") print c }' "$dir/history"
 }
 
+# --- Telling the owner. ---------------------------------------------------------------------------
+#
+# How a release asked for on the page ended goes to the notification service, as the source
+# `release` with its own key, see "How a feature sends a notification" in notifications/README.md.
+# Only a release this program ran is told: one made over SSH with release.sh is watched by whoever
+# runs it, and a refused request is answered on the page. Nothing here changes how the release
+# ended: `status`, `history` and the exit are settled before it, and it returns 0 whatever the
+# service answers.
+
+TELL_TRIES=6
+TELL_PAUSE_SECONDS=10
+
+# clone_env <name>: the value the clone's infra/hosted/.env gives, its last line for the name,
+# without surrounding quotes, read without sourcing the file. Only ever read into a variable,
+# never printed.
+clone_env() {
+  local value
+  value="$(grep -E "^$1=" "$clone/infra/hosted/.env" 2> /dev/null | tail -n 1)"
+  value="${value#*=}"
+  case "$value" in
+    \"*\") value="${value#\"}" value="${value%\"}" ;;
+    \'*\') value="${value#\'}" value="${value%\'}" ;;
+  esac
+  printf '%s' "$value"
+}
+
+# ask_service <method> <route> <json>: one request, its HTTP code printed, 000 or empty when
+# nothing answered. The key reaches curl as a config on standard input, written by printf, a bash
+# builtin, so it is never in an argument list; the JSON holds no key.
+ask_service() {
+  printf 'header = "Authorization: Bearer %s"\n' "$release_key" |
+    curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 --config - \
+      --header 'Content-Type: application/json' --request "$1" --data "$3" "$service$2" 2> /dev/null
+}
+
+# tell_ended <state> <commit> <started>: the source's group, then how the release ended, at most
+# TELL_TRIES tries TELL_PAUSE_SECONDS apart, since nothing answers while the platform restarts. A
+# refusal, a 4xx, is not tried again. The id, <commit>-<started>, is the same every try, so a try
+# whose answer was lost is still one notification. Each text is fixed but for the commit's hex, so
+# nothing in the JSON needs escaping.
+tell_ended() {
+  local state="$1" commit="$2" started="$3" short bind host title body groups json what code try=1
+  release_key="$(clone_env NOTIFICATIONS_KEY_RELEASE)"
+  if [ -z "$release_key" ]; then
+    say "NOTIFICATIONS_KEY_RELEASE is not set in $clone/infra/hosted/.env, so no notification is sent"
+    return 0
+  fi
+  if ! [[ "$release_key" =~ ^ntf_[0-9a-f]{48}$ ]]; then
+    release_key=""
+    say "NOTIFICATIONS_KEY_RELEASE in $clone/infra/hosted/.env is not ntf_ and 48 hex characters, so no notification is sent"
+    return 0
+  fi
+  # The proxy's published address, as release.sh's health check reaches it; one published on every
+  # interface, or by its port alone, is reached on the loopback.
+  bind="$(clone_env HOSTED_HTTP_BIND)"
+  bind="${bind:-127.0.0.1:9080}"
+  host=""
+  case "$bind" in *:*) host="${bind%:*}" ;; esac
+  case "$host" in "" | 0.0.0.0 | "[::]") host=127.0.0.1 ;; esac
+  service="http://$host:${bind##*:}/notifications/api/source"
+
+  short="${commit:0:12}"
+  case "$state" in
+    released) title="Released" body="$short is running." ;;
+    rolled_back) title="Release rolled back" body="$short did not answer, so the previous release runs again. The release page says why." ;;
+    *) title="Release failed" body="$short was not released. The release page says why." ;;
+  esac
+  groups='{"name": "Platform", "groups": [{"key": "release", "name": "Releases", "description": "When a release you asked for has ended", "on_by_default": true}]}'
+  json="$(printf '{"id": "%s-%s", "group": "release", "to": "everyone", "title": "%s", "body": "%s", "path": "/settings/release"}' \
+    "$commit" "$started" "$title" "$body")"
+
+  while :; do
+    # The groups right before the notification, since this program does not run all the time.
+    what="the group"
+    code="$(ask_service PUT /groups "$groups")"
+    if [[ "$code" == 2* ]]; then
+      what="the notification"
+      code="$(ask_service POST /notifications "$json")"
+    fi
+    if [ "$what" = "the notification" ] && [[ "$code" == 2* ]]; then
+      say "told the owner: $title, $short"
+      break
+    elif [[ "$code" == 4* ]]; then
+      say "the notification service refused $what with $code, so the owner is not told how the release ended; the page shows it"
+      break
+    elif [ "$try" -ge "$TELL_TRIES" ]; then
+      say "the notification service did not take $what after $try tries, the last answered ${code:-nothing}, so the owner is not told how the release ended; the page shows it"
+      break
+    fi
+    try=$((try + 1))
+    sleep "$TELL_PAUSE_SECONDS"
+  done
+  release_key=""
+  return 0
+}
+
 # --- The run, in the copy. ------------------------------------------------------------------------
 #
 # bash release-agent.sh --run <commit>, from the copy in its mktemp -d folder, with the lock held
@@ -116,12 +215,14 @@ run_release() {
   started="$(now)"
   # Whatever ends this process, the lock goes, and a status still running says it stopped.
   state=running
+  lock_held=1
   finish() {
     if [ "$state" = running ]; then
       write_status failed "$commit" "$step" "$started" "$(now)" "" "$stopped_message"
       add_history "$commit" failed
     fi
-    rm -rf "$lock" "$work"
+    [ -n "$lock_held" ] && rm -rf "$lock"
+    rm -rf "$work"
   }
   trap finish EXIT
   trap 'exit 143' TERM
@@ -175,6 +276,13 @@ run_release() {
   say "release of $commit ended: $state, release.sh exited $code${message:+; $message}"
   # What can be released changed with what runs.
   cd "$clone" && write_available
+  code=$?
+  # The lock goes before the owner is told, so a slow or failed send never holds back the next
+  # release. From here on the lock may be another start's, and finish leaves it alone.
+  rm -rf "$lock"
+  lock_held=""
+  tell_ended "$state" "$commit" "$started"
+  return "$code"
 }
 
 # --- A start. -------------------------------------------------------------------------------------

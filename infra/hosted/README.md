@@ -22,6 +22,7 @@ on a page, see "Releasing from a page". CI runs
 | `review`   | `platform-hosted/review`    | 8083       | through the proxy                        |
 | `devflow`  | `platform-hosted/devflow`   | 8084       | through the proxy                        |
 | `agents`   | `platform-hosted/agents`    | 8085       | through the proxy, at `/mcp`             |
+| `notifications` | `platform-hosted/notifications` | 8086 | through the proxy, at `/notifications`, by the release program too, and by Dev flow and the backup job directly |
 | `proxy`    | `platform-hosted/proxy`     | 80         | published, `127.0.0.1:9080` by default   |
 | `backup`   | `platform-hosted/backup`    | nothing    | runs the nightly backup, see "Backups"   |
 
@@ -39,6 +40,19 @@ the proxy's published address, which the second command of "Add a machine" names
 this copy runs on, since that machine cannot reach its own public origin. `DEVFLOW_RELEASE` is
 `${PLATFORM_RELEASE:-dev}`, the release's tag, which a machine's `hello` answers so its program can
 update itself.
+
+The notification service, `notifications`, sends real Web Push here, the only place besides a copy
+of a feature opened under Try it: the compose file sets `NOTIFICATIONS_PUSH=web` itself, so the
+hosted copy never fakes it, and its `.env` holds the VAPID key it signs with,
+`NOTIFICATIONS_VAPID_KEY`, and each source's key, `NOTIFICATIONS_KEY_DEVFLOW`,
+`NOTIFICATIONS_KEY_BACKUP` and `NOTIFICATIONS_KEY_RELEASE`, each made as `.env.example` says. Dev flow
+is given its key and the service's address as `DEVFLOW_NOTIFICATIONS_KEY` and
+`DEVFLOW_NOTIFICATIONS_URL`, and the backup job as `BACKUP_NOTIFICATIONS_KEY` and
+`BACKUP_NOTIFICATIONS_URL`, both passed empty when the key is unset; neither waits for the service,
+and each goes on when it is down. The release program reads its own key from `.env` itself and
+reaches the service through the proxy, see "Telling the owner" under "Releasing from a page". Its
+database, `notifications`, is made by `infra/postgres/initdb/notifications.sh` at a release, as
+step 4 of "Releasing" says. See `notifications/README.md`.
 
 The proxy is the only container published, plain HTTP on the loopback. HTTPS is terminated in
 front of it, by `tailscale serve` on the real copy and by a test front in `check.sh`, so the proxy
@@ -262,7 +276,10 @@ step as it starts:
    its own run of `openssl rand -hex 24`. So does Dev flow's code host, `DEVFLOW_CODE_HOST=github`,
    which came with the code host's slice: the hosted copy names its mode, since Dev flow's default
    elsewhere is the fake, which must never be on where real data is. With `github`, the GitHub
-   App's four settings are required too, see step 3 of "Setting it up".
+   App's four settings are required too, see step 3 of "Setting it up". The notification
+   service's came with it: a copy set up before it refuses every release until its two passwords,
+   `NOTIFICATIONS_OWNER_PASSWORD` and `NOTIFICATIONS_APP_PASSWORD`, the three sources' keys and
+   `NOTIFICATIONS_VAPID_KEY` are in `.env`, each made as `.env.example` says.
 5. **Back up**, with `backup now`. Its time names the backup in any later message.
 6. **Migrate**, each `<name>-migrate` service in the compose file's order, one at a time.
 7. **Start** the new containers, `docker compose up -d`, which replaces those whose image or
@@ -380,7 +397,34 @@ answers again. Then it shows how the release ended, as "Releasing" above says wh
   'Releasing' in infra/hosted/README.md before releasing again.", since going back may mean
   restoring that backup. The log under "Technical details" has every `release:` line.
 
-The page does not tell anyone when a release is done; it shows it to whoever has it open.
+**Telling the owner.** The program is a source of the notification service, `release`, with its
+own key, see "How a feature sends a notification" in `notifications/README.md`, so the owner is
+told how a release he asked for ended without keeping the page open:
+
+- **What it sends.** Once the release has ended, `status` and `history` are written and the lock is
+  let go, it says its one group, "Releases", "When a release you asked for has ended", on by
+  default, under "Platform", right before the notification, since the program does not run all the
+  time. The notification goes to `everyone`, every account that has used notifications, with the
+  path `/settings/release`: "Released", "<the commit's 12 characters> is running."; "Release rolled
+  back", "<12> did not answer, so the previous release runs again. The release page says why."; or
+  "Release failed", "<12> was not released. The release page says why.". The text is fixed but for
+  the commit, never `release.sh`'s own. Its id is `<commit>-<started>`.
+- **While the platform restarts** nothing answers, so it tries at most 6 times, 10 seconds apart,
+  each at most 5 seconds, with the same id each time, which makes a try whose answer was lost one
+  notification. A refusal, a `4xx`, is not tried again. Then it gives up, and the log says so: when
+  the platform did not come up at all, no notification can be sent, and the page says how it ended.
+  Nothing here changes the release's `status`, `history` or exit, and the lock is already free, so
+  the next release never waits for it.
+- **Its key** is `NOTIFICATIONS_KEY_RELEASE` in the clone's `infra/hosted/.env`, the same the
+  service is given, read by its name alone, without sourcing the file. It reaches `curl` as a config
+  on standard input, so it is in no argument list and no log. Without it, or malformed, nothing is
+  sent, and the log says so. The service is reached through the proxy's published address,
+  `HOSTED_HTTP_BIND` from the same file, `127.0.0.1:9080` unless set, the loopback when it is every
+  interface, as `release.sh`'s health check reaches it.
+- **Not told:** a release over SSH with `release.sh`, which whoever runs it is watching, a refused
+  request, which the page answers at once, and a release during which the program itself stopped.
+  The release that brings this is run by the program as it was before it, the copy made before
+  `release.sh` checks out the new commit, so the first one told is the one after.
 
 **What a start does.** The program starts when `request` changes and every 60 seconds, and its log
 says which. Each start:
@@ -409,7 +453,8 @@ says which. Each start:
    and `status` updated at each `==>` and `release:` line. It ends `released` on exit `0` with
    `.release` naming the commit, `rolled_back` when the output said `rolled back:`, and `failed`
    otherwise, with what "Releasing" says each failure means; then a line goes in `history`, and
-   `available` is written again.
+   `available` is written again;
+6. lets go of the lock, then tells the owner how the release ended, see "Telling the owner" above.
 
 **The LaunchAgent** is `platform.release`, `~/Library/LaunchAgents/platform.release.plist`:
 `/bin/bash` running the clone's `scripts/deploy/release-agent.sh`, `WatchPaths` the folder's
@@ -435,8 +480,8 @@ bash scripts/deploy/install-release-agent.sh uninstall
 unloads and removes the LaunchAgent, and leaves the folder and the log.
 
 **Its log** is `~/Library/Logs/platform-release.log`, both outputs, a time and a line each: what
-started it, a failed fetch, a refused request, each release with how it ended. The release's own
-output is the folder's `log`.
+started it, a failed fetch, a refused request, each release with how it ended, and whether the
+owner was told. The release's own output is the folder's `log`.
 
 **What it does not protect against.** Someone who can write in `~/platform-releases/` or get into
 the core container can ask for a release of the newest `main` or the previous one, and nothing
@@ -503,8 +548,9 @@ time; a second started meanwhile waits for the first.
    `--aws-sigv4` and carrying the `Content-MD5` a bucket with Object Lock requires. The key id and
    key reach `curl` as a config file on a file descriptor, never as arguments, so neither shows in
    a process list.
-4. The status file is written, and local files dated, by their names, more than
-   `BACKUP_KEEP_LOCAL_DAYS` days ago are removed. A failed run removes nothing.
+4. The status file is written, the owner is told, see "Telling the owner" below, and local files
+   dated, by their names, more than `BACKUP_KEEP_LOCAL_DAYS` days ago are removed. A failed run
+   removes nothing.
 
 The bucket's retention is the bucket's own rule, below. The job never deletes anything in the
 bucket, and its key cannot.
@@ -530,8 +576,7 @@ by a missing setting is not an attempt and writes nothing.
 `CORE_BACKUP_STATUS_FILE=/status/backup.json`, and its front page ends with a line saying when the
 last backup succeeded. The line turns amber when the last success is more than 26 hours old, the
 last attempt failed, none has succeeded, or the file cannot be read; see "The backup line on the
-front page" in `Core/docs/core-architecture.md`. Nothing alerts on a missed backup yet; that waits
-for the notifications service.
+front page" in `Core/docs/core-architecture.md`. The job also tells the owner, below.
 
 **The backup role** is `platform_backup`, made by `postgres/backup-role.sh`: it logs in with
 `BACKUP_DB_PASSWORD`, has `BYPASSRLS`, and is a member of `pg_read_all_data`, with `CONNECT` on
@@ -541,6 +586,40 @@ bypasses it. It is the named bypass "Multi user, and how isolation is enforced" 
 `High-level/docs/platform-architecture.md` asks for, and it reads everything and writes nothing.
 The script runs when the volume is created and again in every release, after the init scripts,
 see "Releasing", so a database added later gets its `CONNECT`.
+
+### Telling the owner
+
+The job is a source of the notification service, `backup`, with its own key, see "How a feature
+sends a notification" in `notifications/README.md`. Its code is `backup/notify.sh`.
+
+- **Its group.** As the job starts, `schedule` or `now`, it says its one group, "Backups", "When a
+  backup failed or is missing", on by default, under "Platform". A service that is not up yet is
+  told again before the next attempt's notifications.
+- **A failed attempt** is sent at once to `everyone`, every account that has used notifications,
+  as the backup line is shown to every account: "Backup failed", "It stopped at upload. The next
+  one runs at 03:00.", with the step's fixed name, `dump`, `encrypt` or `upload`, never a command's
+  output. Its id is `failed-<attempt time>`.
+- **The warning that none was made.** Every attempt, whether it succeeded or failed, then puts
+  "No backup for 26 hours", "The last attempt began 2026-11-15 03:00 CET. Is Docker running on the
+  Mac mini?", in the slot `missing`, due 26 hours after it began, with the id
+  `missing-<attempt time>`. The next attempt replaces it, so it is only ever sent when no attempt
+  came: the schedule stopped, the container is gone, or Docker is not running. The service needs
+  to know nothing about backups, and the job needs no second process watching it. 26 hours are the
+  backup line's, so both say the same thing at the same time.
+
+Both lead to `/settings`, where the backup line is. Each is sent after the status file is written
+and never changes the attempt's result: `curl` with `--max-time 5`, at most two tries, and a failure
+is one line in the log, so a backup with the service down ends as one with it up, a few seconds
+later at most. The key reaches `curl` as a config file on a file descriptor, as the bucket's key
+does, and the JSON is written by `printf` from fixed texts, a step's name and times, so nothing
+needs escaping. `backup now`, which every release runs before it starts the new version, does the
+same; in the release that brought this, the service was not up yet, so that one was not told.
+
+What this does not catch is the whole Mac mini being off, since the service is silent too. The
+warning that was waiting is then sent as soon as the service is up again, if no backup has been
+tried by then. An alert from outside the machine, which would catch that, is not built.
+
+Nothing is said when a backup succeeds; the backup line says that.
 
 ### Settings
 
@@ -561,6 +640,13 @@ without a bucket: a dump that never left the machine is not a backup.
 | `BACKUP_AT`              | `03:00`            | the time of the nightly backup, `HH:MM`                        |
 | `TZ`                     | `Europe/Stockholm` | the zone `BACKUP_AT` is in                                     |
 | `BACKUP_KEEP_LOCAL_DAYS` | `7`                | days a dump stays in the local volume                          |
+
+Two more are set by the compose file rather than `.env`: `BACKUP_NOTIFICATIONS_KEY`, the backup
+job's key at the notification service, `NOTIFICATIONS_KEY_BACKUP` from `.env`, and
+`BACKUP_NOTIFICATIONS_URL`, the service's own address, `http://notifications:8086`, passed only
+with a key. Both empty means nothing is sent, and the log says so once as the job starts. One set
+without the other, a key that is not `ntf_` and 48 lowercase hex characters, or an address that is
+not an http or https origin stops the job naming it, as the others do. See "Telling the owner".
 
 A time the change to summer time skips, such as `02:30` on the night clocks go from 02:00 to
 03:00, runs at the same distance past the gap, `03:30`; a time the change back repeats runs once,

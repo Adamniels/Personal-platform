@@ -145,7 +145,41 @@ def _snapshot(s: Session) -> dict:
         },
         "machines": sorted(m["name"] for m in s.get("/devflow/api/machines")),
         "world": json.dumps(s.get("/devflow/api/fake/world"), sort_keys=True),
+        "notifications": sorted(
+            (n["title"], n["path"], n["read_at"] is None)
+            for n in s.get("/notifications/api/notifications")["notifications"]
+        ),
     }
+
+
+def test_the_copy_has_notifications(seeded):
+    s = seeded()
+
+    # Dev flow's eight, sent with its key as Dev flow sends them, in its
+    # groups, some new and some read.
+    listed = s.get("/notifications/api/notifications")
+    notifications = listed["notifications"]
+    assert len(notifications) == 8
+    assert listed["more"] is False
+    assert {n["source_name"] for n in notifications} == {"Dev flow"}
+    assert {n["group_name"] for n in notifications} <= {
+        "Something stopped",
+        "Ready for you",
+        "Needs an answer",
+        "Your step",
+    }
+    new = [n for n in notifications if n["read_at"] is None]
+    assert 0 < len(new) < len(notifications)
+    assert s.get("/notifications/api/unread") == {"unread": len(new)}
+
+    # Each leads to a page the copy has, naming a project of it by its id.
+    projects = set(_projects(s).values())
+    for n in notifications:
+        path = n["path"]
+        assert path.startswith("/devflow"), path
+        assert "{" not in path, path
+        assert s.request("GET", path).status == 200, path
+        assert path == "/devflow/machines" or any(p in path for p in projects), path
 
 
 def test_the_seed_can_run_twice(seeded, base_url, account):
@@ -161,6 +195,7 @@ def _nothing_in(s: Session) -> None:
     assert s.get("/review/api/decks") == []
     assert s.get("/brain/api/items") == []
     assert _projects(s) == {}
+    assert s.get("/notifications/api/notifications")["notifications"] == []
 
 
 def test_the_seed_refuses_a_platform_that_is_not_a_copy(base_url, account):

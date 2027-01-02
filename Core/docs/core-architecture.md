@@ -709,9 +709,14 @@ of these pages, see "The look checks" in `e2e/README.md`.
 
 **The settings page, `/settings`,** is the account and the platform's own state on one page,
 `src/settings_page.rs` and `templates/settings.html`, reached from Settings at the bottom of the
-menu, its tab on a phone, and the only place that says who is logged in. It is two cards in a row of cards, Account and System, that stack on a phone. Account has the
-email, then rows to `/settings/password`, to `/settings/agents`, the theme button and to
-`/auth/logout`, each an inset row pressed whole; the theme button is `<platform-theme>` from
+menu, its tab on a phone, and the only place that says who is logged in. It begins with a card of one row, "Notifications", "What the platform has told you", to
+`/notifications`, the list of notifications, with how many are new: `<platform-unread>` from
+`/design/nav.js`, which shows the number the menu asked the notification service for, so the core
+never calls the service, and shows nothing when the menu has none. Then two cards in a row of
+cards, Account and System, that stack on a phone. Account has the
+email, then rows to `/settings/password`, to `/settings/agents`, the row "Notification settings",
+"Choose what the platform tells you about", to `/notifications/settings`, the notification
+service's page, see `notifications/README.md`, the theme button and to `/auth/logout`, each an inset row pressed whole; the theme button is `<platform-theme>` from
 `/design/nav.js`, the code the menu's own button runs, so there is one implementation. System has
 the backup line, from `templates/backup_line.html`, the one file the front page includes too, so
 both say it the same way, the row "Release" to Settings › Release, see "The release page" below,
@@ -719,7 +724,9 @@ and "Login check (Canary)", a link to `/canary`: the page never calls Canary. Li
 opens it. `/settings/password` and `/settings/agents` carry `current="settings"`, so the menu marks
 Settings on them, and start with the path PageHeader draws, "Settings / Change password" and
 "Settings / Agent keys", Settings a link back, from `templates/settings_path.html` in the
-`page-path` look of `design/page.css`, since these pages have no React.
+`page-path` look of `design/page.css`, since these pages have no React. Every core page links the web app manifest and the
+Home Screen icon from `templates/base.html`, so the platform can be added to a Home Screen from
+Home, see "The design folder" in `infra/README.md`.
 
 **Styling has no build step either**, just that stylesheet and the design files.
 
@@ -887,8 +894,12 @@ The hosted copy's backup job writes a status file after every attempt, see "Back
 succeeded, "Last backup 5 hours ago", with the exact time in UTC in the element's `title`. It turns
 amber, led by the status dot, when the backup needs the owner, and then Home has it too, last: the last success is more than 26
 hours old, the last attempt failed, none has succeeded yet, or the file cannot be read. The
-platform has no notifications yet, so this line is how a backup that silently stopped gets seen,
-the next time the platform is opened. An alert waits for the notifications service.
+backup job also tells the owner, through the notification service, with the same 26 hours: a
+failed attempt at once, and, when no attempt has been made for 26 hours, "No backup for 26
+hours", a notification each attempt puts 26 hours ahead of itself and the next one replaces. Both
+lead here, to `/settings`. What neither catches is the whole Mac mini being off, since the service
+is silent too; then this line is how it gets seen, the next time the platform is opened. See
+"Backups" in `infra/hosted/README.md`.
 The line is in the settings page's System card, see "The settings page" above, and Home shows it
 only while it needs the owner, since a fine backup is nothing to act on.
 

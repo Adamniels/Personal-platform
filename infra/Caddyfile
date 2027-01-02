@@ -46,14 +46,25 @@ platform.test {
 		reverse_proxy host.docker.internal:8085
 	}
 
+	# The notification service, the same way. It is a service, not a feature,
+	# and has no entry in features.toml.
+	@notifications path /notifications /notifications/*
+	handle @notifications {
+		reverse_proxy host.docker.internal:8086
+	}
+
 	# The design folder, mounted at /srv/design, serves exactly these paths
 	# and nothing else under /design/: not DESIGN.md, not reference/. A slice
 	# that needs another path adds it here. no-cache so a browser revalidates
 	# and a change to the look is seen on the next load. See README.md.
-	@design path /design/tokens.css /design/fonts.css /design/fonts/* /design/sprites/* /design/page.css /design/theme.js /design/nav.js
+	@design path /design/tokens.css /design/fonts.css /design/fonts/* /design/sprites/* /design/page.css /design/theme.js /design/nav.js /design/manifest.webmanifest /design/icons/*
 	handle @design {
 		root * /srv
 		header Cache-Control no-cache
+		# The web app manifest, by which the platform is added to a Home Screen,
+		# in its own type, which file_server leaves to a header it finds set.
+		@manifest path /design/manifest.webmanifest
+		header @manifest Content-Type application/manifest+json
 		file_server
 	}
 

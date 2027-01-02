@@ -182,10 +182,11 @@ check "manifest uv commands set UV_LOCKED=1" "checked 3" commands_uv_unlocked "$
 # sync, an npm ci or a dotnet restore, so one moved out of reach of the check fails here too: the
 # core's cargo build, canary's and the brain's uv sync, two npm ci each in the brain's, review's and
 # Dev flow's images and one in the proxy's, review's dotnet restore and Dev flow's two, its service's
-# and its machine program's, and the MCP service's dotnet restore.
+# and its machine program's, the MCP service's dotnet restore, and the notification service's two
+# npm ci and its dotnet restore.
 dockerfiles=()
 while IFS= read -r f; do dockerfiles+=("$here/../../$f"); done < <(git -C "$here/../.." ls-files ':(glob)**/Dockerfile')
-check "Dockerfiles install locked" "checked 14" bash "$here/dockerfile.sh" unlocked "${dockerfiles[@]}"
+check "Dockerfiles install locked" "checked 17" bash "$here/dockerfile.sh" unlocked "${dockerfiles[@]}"
 
 # Samples, so each check is seen to fail.
 

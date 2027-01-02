@@ -20,15 +20,24 @@
 {% block content %}
 <h1>Settings</h1>
 
-{#- Two cards side by side, a row of cards from section 2 of design/DESIGN.md,
+{#- First a card of one row, to the list of notifications, with how many are
+    new: <platform-unread> from /design/nav.js, which shows the number the
+    menu asked for, so this page never calls the notification service. Then
+    two cards side by side, a row of cards from section 2 of design/DESIGN.md,
     that stack on phone. #}
 <div class="cards settings">
+<section class="card settings-told" aria-label="Notifications">
+  <ul class="settings-rows">
+    <li><a href="/notifications"><span class="row-words"><span class="row-name">Notifications</span><span class="hint">What the platform has told you</span></span><platform-unread></platform-unread><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></a></li>
+  </ul>
+</section>
 <section class="card" aria-labelledby="account-title">
   <header><h2 id="account-title">Account</h2></header>
   <p class="settings-email">{{ email }}</p>
   <ul class="settings-rows">
     {% call row("Change password", "/settings/password") %}{% endcall %}
     {% call row("Agent keys", "/settings/agents") %}{% endcall %}
+    {% call row_with_hint("Notification settings", "Choose what the platform tells you about", "/notifications/settings") %}{% endcall %}
     {#- The theme button from /design/nav.js, the one the bar's menu uses. #}
     <li><platform-theme></platform-theme></li>
     {% call row("Log out", "/auth/logout") %}{% endcall %}

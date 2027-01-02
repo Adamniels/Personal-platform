@@ -97,9 +97,10 @@ how isolation is enforced" in `High-level/docs/platform-architecture.md`.
 
 The scripts in `postgres/initdb/` create them, one per service, `core.sh` for `core` with
 `core_owner` and `core_app`, `brain.sh` for `brain` with `brain_owner` and `brain_app`,
-`review.sh` for `review` with `review_owner` and `review_app`, and `devflow.sh` for `devflow` with
-`devflow_owner` and `devflow_app`. Their
-passwords come from `.env`, see `.env.example`, through `compose.yaml`, which refuses to start
+`review.sh` for `review` with `review_owner` and `review_app`, `devflow.sh` for `devflow` with
+`devflow_owner` and `devflow_app`, and `notifications.sh` for `notifications`, the notification
+service's, with `notifications_owner` and `notifications_app`. Their passwords come from `.env`,
+see `.env.example`, through `compose.yaml`, which refuses to start
 without them. Postgres runs every script there once, when the volume is first created, and never
 again. None creates a table or grants on one: that is each service's migrations.
 
@@ -114,6 +115,7 @@ docker compose up -d --wait
 docker compose exec -T postgres bash /docker-entrypoint-initdb.d/brain.sh
 docker compose exec -T postgres bash /docker-entrypoint-initdb.d/review.sh
 docker compose exec -T postgres bash /docker-entrypoint-initdb.d/devflow.sh
+docker compose exec -T postgres bash /docker-entrypoint-initdb.d/notifications.sh
 ```
 
 It prints `CREATE ROLE`, `CREATE DATABASE` and the rest for what it created, and only `REVOKE` and
@@ -134,6 +136,12 @@ from it, as plain files, and nothing else:
   applies a remembered theme before the page paints, and the page shell around the bar with the
   page container; see
   "Navigation" in `High-level/docs/platform-architecture.md`
+- `/design/manifest.webmanifest` and `/design/icons/*`, the web app manifest by which the platform
+  is added to a Home Screen, and its icons, the mark at 192 and 512 px and the 180 px
+  `apple-touch-icon.png` iOS takes; the core's `base.html` and the notification service's page link
+  both, see section 3 of `design/DESIGN.md`. The manifest is served as `application/manifest+json`,
+  a header the handle sets, since Caddy does not know the extension. On iOS and iPadOS a web app
+  on the Home Screen is the only place a page can ask for notifications
 - `/design/gallery/*`, the component gallery, from `design/ui/gallery/dist`, which
   `npm run build` in `design/ui` writes and git ignores; until it is built this answers `404`, and
   `/design/gallery` redirects to `/design/gallery/`. See `design/ui/README.md`
@@ -186,12 +194,14 @@ with one entry per service in start order.
 | `database` | optional: `name`, its `owner` and `app` roles, `owner_password` and `app_password`, the names of their variables in `.env`, `owner_url`, the variable `migrate` reads the owner's URL from, and optionally `app_url`, the one `start` reads the app's URL from |
 | `ci`       | optional, for a C# service with a database: `{"init_script": "infra/postgres/initdb/<name>.sh"}`, the script `.github/workflows/dotnet.yml` creates its database and roles with |
 | `e2e`      | optional, its own e2e tests: globs under `e2e/`, such as `["tests/test_review*.py"]`. CI, Dev flow's check and the local gate run them, with the tests every page shares, for a change under `dir`, its `web/` included, so a page's change runs the tests that photograph it, and for a contract the service reads; a service without the field gets the whole suite, as the core does, since every test signs in through it. A full run takes the whole suite. See `scripts/dev/e2e-scope.sh` |
+| `settings` | optional, the other variables of `.env` its `start` is given: an object of the name the service reads to the variable of `.env` that holds it, such as `{"DEVFLOW_NOTIFICATIONS_KEY": "NOTIFICATIONS_KEY_DEVFLOW"}`, so two services can share a key under names of their own. One `.env` leaves unset or empty stays unset, and one the caller sets is kept; `migrate` is given none. Each variable named is in `.env.example`, set or commented out |
 
 Each `uv run` in a command has `UV_LOCKED=1` in front and each `cargo` command `--locked`, as
 `scripts/ci/workflows-locked.test.sh` checks, since they also run outside CI's environment.
 
 It is read through `scripts/dev/services.sh` alone, which lists the services and runs one's
-`migrate` or `start` with its database URL built from `.env`, never printed. Its readers:
+`migrate` or `start` with its database URL built from `.env`, and `start` with its `settings`, none
+ever printed. Its readers:
 
 - `scripts/dev/reset-db.sh`, which recreates every database it lists;
 - `scripts/ci/changed-areas.sh`, which maps each folder to its CI area, and runs everything when
@@ -212,9 +222,17 @@ Actions can read it.
 A feature changes `services.json`, `features.toml` and the Caddyfile in the same commit.
 `scripts/ci/services.test.sh` checks that they agree, which nothing did before: every feature's
 upstream port is a service's, the Caddyfile routes its prefix to that port, every port the
-Caddyfile proxies to is a service's, and every database's password variables are in
-`.env.example`. A new database also needs its init script in `postgres/initdb/`, see "The
-databases" above.
+Caddyfile proxies to is a service's, and every database's password variables and every variable
+an entry's `settings` reads are in `.env.example`. A new database also needs its init script in
+`postgres/initdb/`, see "The databases" above.
+
+The notification service is such an entry, with a database and `settings`: each source's key,
+`NOTIFICATIONS_KEY_DEVFLOW`, `NOTIFICATIONS_KEY_BACKUP` and `NOTIFICATIONS_KEY_RELEASE`, which it
+refuses to start without, and `NOTIFICATIONS_PUSH` and `NOTIFICATIONS_VAPID_KEY`, which it does
+not need; Dev flow's entry gives Dev flow its own key as `DEVFLOW_NOTIFICATIONS_KEY`, and its `start`
+sets `DEVFLOW_NOTIFICATIONS_URL`. A laptop's `.env` made before it needs its two passwords, the
+volume given its database as "The databases" above says, and the three keys, made up as
+`.env.example` says. See "Settings" in `notifications/README.md`.
 
 The hosted copy repeats them, so a feature or a service also changes `hosted/compose.yaml`,
 `hosted/features.toml`, `hosted/Caddyfile` and, for a new password, `hosted/.env.example`, with a

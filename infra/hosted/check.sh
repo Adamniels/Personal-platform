@@ -104,11 +104,11 @@ leftovers() {
 # --- Secrets for this run only. ------------------------------------------------------------------
 
 # Every variable .env.example lists is unset here, so none set by the caller overrides the env
-# file. Each password, and Dev flow's vault key, is made the way .env.example says, and Dev flow's
-# code host is the fake rather than the github .env.example names, with placeholders for its
-# GitHub App's settings and an empty file for its key, which the fake never reads; the signing
-# key is made by the core's own keygen once its image is built, and the backup's recipient by
-# age-keygen in the backup image.
+# file. Each password, Dev flow's vault key and the notification service's keys are made the way
+# .env.example says, and Dev flow's code host is the fake rather than the github .env.example
+# names, with placeholders for its GitHub App's settings and an empty file for its key, which the
+# fake never reads; the signing key is made by the core's own keygen once its image is built, and
+# the backup's recipient by age-keygen in the backup image.
 # The bucket is tests/s3_stub.py, which checks no signature, so its key is any random one.
 vars="$(sed -nE 's/^(# )?([A-Z_][A-Z0-9_]*)=.*/\2/p' "$here/.env.example")"
 for var in $vars; do unset "$var"; done
@@ -117,6 +117,11 @@ for var in $vars; do unset "$var"; done
     echo "$var=$(openssl rand -hex 24)"
   done
   echo "DEVFLOW_VAULT_KEY=k1:$(openssl rand -base64 32)"
+  # The notification service's sources' keys and its VAPID key, made as .env.example says.
+  for var in NOTIFICATIONS_KEY_DEVFLOW NOTIFICATIONS_KEY_BACKUP NOTIFICATIONS_KEY_RELEASE; do
+    echo "$var=ntf_$(openssl rand -hex 24)"
+  done
+  echo "NOTIFICATIONS_VAPID_KEY=$(openssl ecparam -name prime256v1 -genkey -noout -outform DER | base64 | tr -d '\n')"
   # The fake code host, as on the dev stack: a throwaway copy holds no real data, and the suite
   # stages its repositories in the fake.
   echo "DEVFLOW_CODE_HOST=fake"
@@ -241,7 +246,9 @@ wait_healthy() {
 # it runs. Invite codes and reset tokens are made in the core's container, through E2E_CORE_COMMAND,
 # and the backup status file is read and replaced in the backup's container, through
 # E2E_BACKUP_STATUS_READ and E2E_BACKUP_STATUS_WRITE, and the release page's files are written in
-# the core's releases folder, this run's own, through E2E_RELEASES_DIR, see e2e/README.md.
+# the core's releases folder, this run's own, through E2E_RELEASES_DIR; a test that sends a notification
+# as Dev flow does is given Dev flow's key as E2E_NOTIFICATIONS_KEY, and one that says the platform's
+# groups the backup job's as E2E_NOTIFICATIONS_KEY_BACKUP, see e2e/README.md.
 # It installs nothing: uv and Chromium must be there, as the dev gate expects them, and a missing
 # one is written to suite.reason. A test marked dev_stack_only is left out, and with HOSTED_SUITE
 # short every file but those short_suite names.
@@ -272,6 +279,8 @@ with sync_playwright() as p:
       E2E_BACKUP_STATUS_READ="$exec backup cat /status/backup.json" \
       E2E_BACKUP_STATUS_WRITE="$exec backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
       E2E_RELEASES_DIR="$tmp/releases" \
+      E2E_NOTIFICATIONS_KEY="$(grep "^NOTIFICATIONS_KEY_DEVFLOW=" "$env_file" | cut -d= -f2-)" \
+      E2E_NOTIFICATIONS_KEY_BACKUP="$(grep "^NOTIFICATIONS_KEY_BACKUP=" "$env_file" | cut -d= -f2-)" \
       UV_LOCKED=1 uv run pytest --base-url "$origin" -m "not dev_stack_only" $selection); then
     echo "uv run pytest exited non zero, its output is above" > "$tmp/suite.reason"
     return 1

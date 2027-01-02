@@ -88,6 +88,21 @@ log_in() {
   sed -n -E 's/^[Ss]et-[Cc]ookie: ([^=]+)=[^;]+.*/ \1/p' "$work/headers" | tr -d '\r\n'
 }
 
+# listener_env <port> <variable>: the variable's value in the environment of the process listening
+# on the port, such as the notification service's on 8086, or nothing when it has none. Read from
+# /proc, so only on Linux, where the worker runs; never printed by the caller.
+listener_env() {
+  local pid
+  pid="$(lsof -ti "tcp:$1" -sTCP:LISTEN 2> /dev/null | head -n 1)"
+  [ -n "$pid" ] || return 1
+  tr '\0' '\n' < "/proc/$pid/environ" | sed -n "s/^$2=//p" | head -n 1
+}
+
+# a_p256_key <base64>: whether it is a P-256 private key in SEC1 DER, as NOTIFICATIONS_VAPID_KEY is.
+a_p256_key() {
+  printf '%s' "$1" | base64 -d 2> /dev/null | openssl ec -inform DER -noout -text 2> /dev/null | grep -q 'prime256v1'
+}
+
 # --- The made up login, which needs no platform -----------------------------------------------
 
 # project.json itself names the login the card "Try it" shows, so login_user and login_password
@@ -240,6 +255,26 @@ login=303"
   else
     pass "the repository's own demo/seed ran and passed"
   fi
+
+  current="a copy with an https origin sends real Web Push"
+  push="$(listener_env 8086 NOTIFICATIONS_PUSH)"
+  vapid="$(listener_env 8086 NOTIFICATIONS_VAPID_KEY)"
+  if [ "$push" != web ]; then
+    fail "the notification service was given NOTIFICATIONS_PUSH=${push:-nothing}, not web"
+  elif ! a_p256_key "$vapid"; then
+    fail "the notification service's NOTIFICATIONS_VAPID_KEY is not a P-256 key in SEC1 DER"
+  elif git grep -qF "$vapid" -- . 2> /dev/null; then
+    fail "the VAPID key is one the repository holds, not one made at this start"
+  else
+    pass "the notification service sends real Web Push, with a VAPID key made at this start"
+  fi
+  # The key Dev flow was given is the one the service knows it by, and ntf_ and 48 hex characters.
+  key="$(listener_env 8084 DEVFLOW_NOTIFICATIONS_KEY)"
+  if [[ "$key" =~ ^ntf_[0-9a-f]{48}$ ]] && [ "$key" = "$(listener_env 8086 NOTIFICATIONS_KEY_DEVFLOW)" ]; then
+    pass "Dev flow is given its key, the notification service's NOTIFICATIONS_KEY_DEVFLOW"
+  else
+    fail "Dev flow's DEVFLOW_NOTIFICATIONS_KEY is not the notification service's NOTIFICATIONS_KEY_DEVFLOW"
+  fi
 else
   current=test_start_takes_another_origin
   fail "the start with DEVFLOW=1 and an origin never was ready"
@@ -300,6 +335,14 @@ if start_platform "$work/before.log"; then
     "303 "*) fail "without DEVFLOW=1 there is an account $user" ;;
     *) pass "without DEVFLOW=1 logging in as $user answers $got" ;;
   esac
+
+  current="a copy with an https origin sends real Web Push"
+  push="$(listener_env 8086 NOTIFICATIONS_PUSH)"
+  if [ "$push" = fake ] && [ -z "$(listener_env 8086 NOTIFICATIONS_VAPID_KEY)" ]; then
+    pass "without an https origin the notification service fakes Web Push, with no VAPID key"
+  else
+    fail "without an https origin the notification service was given NOTIFICATIONS_PUSH=${push:-nothing}, not fake"
+  fi
 else
   current=test_start_without_an_origin_is_as_before
   fail "the start as before never was ready"
