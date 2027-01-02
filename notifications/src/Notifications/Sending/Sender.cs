@@ -32,7 +32,7 @@ public sealed partial class Sender(UserDb db, IPushSender push, TimeProvider tim
 
     /// <summary>How far a delivery taken to be sent is moved on, longer than a send may take, so
     /// another loop leaves it and one that stopped half way has it tried again.</summary>
-    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
     /// <summary>How long a notification is kept once it is settled, with its deliveries.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -44,6 +44,10 @@ public sealed partial class Sender(UserDb db, IPushSender push, TimeProvider tim
     private const int UsersAtOnce = 4;
     private const int SendsAtOnce = 8;
     private const int Batch = 100;
+
+    // How many deliveries one transaction takes: at SendsAtOnce a time, each ending within the
+    // push client's 10 seconds, the last is sent within 60 seconds, well inside the lease.
+    private const int DeliveryBatch = 48;
     private const int ErrorLength = 500;
 
     private readonly SemaphoreSlim _once = new(1, 1);
@@ -174,14 +178,14 @@ public sealed partial class Sender(UserDb db, IPushSender push, TimeProvider tim
                           d.created_at AS CreatedAt, n.title AS Title, n.body AS Body, n.path AS Path,
                           v.endpoint AS Endpoint, v.p256dh AS P256dh, v.auth AS Auth, v.off_at AS OffAt
                 """,
-                new { now, lease = now + Lease, batch = Batch }, transaction, cancellationToken: cancellationToken))).ToList(), cancellationToken);
+                new { now, lease = now + Lease, batch = DeliveryBatch }, transaction, cancellationToken: cancellationToken))).ToList(), cancellationToken);
 
             await Parallel.ForEachAsync(
                 claimed,
                 new ParallelOptions { MaxDegreeOfParallelism = SendsAtOnce, CancellationToken = cancellationToken },
                 async (delivery, token) => await Send(user, delivery, token));
         }
-        while (claimed.Count == Batch);
+        while (claimed.Count == DeliveryBatch);
     }
 
     private async Task Send(Guid user, Claimed delivery, CancellationToken cancellationToken)

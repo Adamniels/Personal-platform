@@ -16,7 +16,7 @@ CREATE TABLE deliveries (
     -- How many times it was taken to be sent.
     attempts integer NOT NULL CHECK (attempts >= 0),
     created_at timestamptz NOT NULL,
-    -- When it is next tried; a loop that takes it moves this a minute on
+    -- When it is next tried; a loop that takes it moves this two minutes on
     -- before sending, so another loop leaves it, and a loop that stopped
     -- half way has it tried again.
     next_at timestamptz NULL CHECK ((state = 'pending') = (next_at IS NOT NULL)),

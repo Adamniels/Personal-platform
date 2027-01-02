@@ -276,7 +276,7 @@ recipient through the door:
    default, it is `sent`, in the list, with a row in `deliveries` for each of the user's devices
    that is on; when it is off, or its group is no longer offered, it is `off`, neither sent nor
    listed.
-2. Each delivery due is taken with `FOR UPDATE SKIP LOCKED` and moved a minute on, its lease, in
+2. Each delivery due is taken with `FOR UPDATE SKIP LOCKED` and moved two minutes on, its lease, in
    one transaction, then sent outside any transaction, eight at a time, each recorded as it ends,
    so one device that is slow or failing holds back no other. So two loops at once, as two
    processes would be, send a notification to a device once: each takes a row the other has not.
