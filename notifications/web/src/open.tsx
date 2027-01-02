@@ -3,7 +3,7 @@
 // come here again. A GET of it changes nothing. See "The list" in notifications/README.md.
 import { PageHeader } from "@platform/ui";
 import { useEffect, useRef } from "react";
-import { ApiError, type NotificationsApi } from "./api";
+import { ApiError, type NotificationsApi, tellTheMenu } from "./api";
 import { SITE, TITLE_ID } from "./settings";
 import { FALLBACK_PATH, pathToOpen } from "./sw/logic";
 
@@ -32,7 +32,10 @@ export async function destination(
 	search: string,
 ): Promise<string | null> {
 	try {
-		return pathToOpen((await api.markOne(id)).path);
+		const marked = await api.markOne(id);
+		// So the page it goes to asks the menu's number anew, with this one read.
+		tellTheMenu();
+		return pathToOpen(marked.path);
 	} catch (error) {
 		if (error instanceof ApiError && error.status === 401) return null;
 		if (error instanceof ApiError && error.status === 404) return FALLBACK_PATH;

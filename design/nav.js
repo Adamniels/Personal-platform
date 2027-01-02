@@ -24,7 +24,7 @@
 // "Platform", then Home, one part per feature in the order the endpoint
 // gives, and Memory (the brain's memory centre, which is not a feature and
 // so is fixed here with its pages), each with its icon and its name, and at
-// the bottom Settings and the theme button. A part with pages is a button
+// the bottom Notifications, Settings and the theme button. A part with pages is a button
 // that shows and hides them under it: pressing a closed part opens it and
 // goes to its first page unless the page is already in it, and pressing an
 // open one closes it and stays. What is open is kept in localStorage, and
@@ -40,9 +40,9 @@
 // does, `platform-nav-go` first. A page of a part with pages carries the
 // attribute `sections`, a flag, so page.css holds the select's room before
 // the script runs and nothing moves when it draws. It renders and links
-// and does nothing else: when /api/nav fails it shows Home, Memory and
-// Settings, which it holds itself, and it never redirects or refreshes the
-// session.
+// and does nothing else: when /api/nav fails it shows Home, Memory,
+// Notifications and Settings, which it holds itself, and it never redirects
+// or refreshes the session.
 //
 // It also defines <platform-theme>, the theme button on its own, which a
 // page such as /settings puts where it likes: the same code as the menu's
@@ -62,6 +62,20 @@
 // sessionStorage, and a page that changed what needs the person dispatches
 // `platform-nav-attention` on window to make the bar forget and ask again.
 // See "The attention endpoint" in High-level/docs/feature-contract.md.
+//
+// The bell: the row Notifications, right above Settings, links to the
+// notification service's list, /notifications, marked there, where the page
+// carries current="notifications", and says how many are new, in plain text
+// and never amber, "Notifications, 3 new" to a reader. On phone, where the
+// five tabs are taken, the Settings tab carries the number on its icon's
+// corner. The number is the service's /notifications/api/unread, which is no
+// feature's and so is held here, as Settings is: asked, remembered and asked
+// again exactly as an attention address is, whatever /api/nav answered, and
+// any failure is no number. Whenever the number shown changes the bar
+// dispatches `platform-nav-unread` on window, with it as detail.unread or
+// null, and <platform-unread>, defined here too, shows the same number where
+// a page puts it, as the core's Settings does in its row to the list, so the
+// page never asks the service itself.
 // See "Navigation" in High-level/docs/platform-architecture.md, and section 3
 // of design/DESIGN.md for how it looks.
 //
@@ -84,6 +98,16 @@
   const ATTENTION_TIMEOUT_MS = 5 * 1000;
   // The event a page dispatches on window to make the bar ask again.
   const ATTENTION_EVENT = "platform-nav-attention";
+  // The notification service's count of what is new, asked as an attention
+  // address is, remembered under ATTENTION_KEY and it, and asked again on
+  // ATTENTION_EVENT, which its page dispatches once it has marked something
+  // read. Its answer is {"unread": n}. The list it counts is NOTIFICATIONS_PATH.
+  const UNREAD_PATH = "/notifications/api/unread";
+  const NOTIFICATIONS_PATH = "/notifications";
+  // The event the bar dispatches on window whenever the number it shows
+  // changes, with it as detail.unread, a number from 1 or null, so
+  // <platform-unread> on Settings shows the same without asking itself.
+  const UNREAD_EVENT = "platform-nav-unread";
   // The event a theme button dispatches on window when pressed, so every
   // other theme button on the page shows the mode it would now switch to.
   const THEME_EVENT = "platform-theme-change";
@@ -180,6 +204,16 @@
         },
       ],
       ["circle", { cx: "12", cy: "12", r: "3" }],
+    ],
+    // bell, Notifications'
+    bell: [
+      ["path", { d: "M10.268 21a2 2 0 0 0 3.464 0" }],
+      [
+        "path",
+        {
+          d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326",
+        },
+      ],
     ],
     // chevron-down, a part's, which points up while the part is open
     "chevron-down": [["path", { d: "m6 9 6 6 6-6" }]],
@@ -346,7 +380,7 @@
       background: var(--surface-2);
       color: var(--text);
     }
-    .row > span:not(.dot, .count) {
+    .row > span:not(.dot, .count, .unread) {
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -392,6 +426,22 @@
       line-height: 1;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
+    }
+    /* How many notifications are new, on the row Notifications: plain, as a
+       page's number is, never amber, since amber means something needs the
+       person. Its words are the row's name, so it is hidden from a reader. */
+    .row .unread,
+    .popover .unread {
+      flex: none;
+      margin-left: auto;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      font-size: var(--text-mono-size);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+    .row.here .unread {
+      color: inherit;
     }
     /* A part's pages, under it, each a 36px row with its text in line with
        the part's name; the page that is open on --surface-3. */
@@ -620,6 +670,30 @@
         left: calc(50% + 6px);
         box-shadow: 0 0 0 2px var(--surface);
       }
+      /* The Settings tab's number of new notifications, on its icon's corner
+         as a part's is, in --surface-3 rather than amber. */
+      .links > li > a .unread {
+        box-sizing: border-box;
+        position: absolute;
+        top: 2px;
+        left: calc(50% + 6px);
+        min-width: 22px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0;
+        padding: 0 6px;
+        border-radius: var(--radius-full);
+        background: var(--surface-3);
+        color: var(--text);
+        box-shadow: 0 0 0 2px var(--surface);
+        font-family: var(--font-mono);
+        font-size: var(--text-mono-size);
+        line-height: 1;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
       .links.folded > .overflow {
         display: none;
       }
@@ -796,12 +870,51 @@
     }
   };
 
-  // Asks the address, as the person, and answers {attention, counts}, or
+  // How many notifications the service's answer says are new, a whole number
+  // from 0, when it is {"unread": n}; anything else is undefined, no number.
+  const unreadOf = (body) =>
+    body !== null &&
+    typeof body === "object" &&
+    Number.isSafeInteger(body.unread) &&
+    body.unread >= 0
+      ? body.unread
+      : undefined;
+
+  // The number remembered for the notification service, while it is under a
+  // minute old, as an attention answer is.
+  const unreadRemembered = () => {
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(ATTENTION_KEY + UNREAD_PATH));
+      const age = Date.now() - stored?.at;
+      if (age >= 0 && age < ATTENTION_KEPT_MS) {
+        return unreadOf(stored);
+      }
+    } catch {
+      // Nothing usable is stored.
+    }
+    return undefined;
+  };
+
+  const rememberUnread = (unread) => {
+    try {
+      sessionStorage.setItem(
+        ATTENTION_KEY + UNREAD_PATH,
+        JSON.stringify({ unread, at: Date.now() }),
+      );
+    } catch {
+      // Storage is blocked: the next page asks again.
+    }
+  };
+
+  // What the bar last showed as new, for <platform-unread>: a number from 1,
+  // or undefined for none, no answer or a failed one.
+  let shownUnread;
+
+  // Asks the address, as the person, and answers the body it sent, or
   // undefined for any failure: a status other than 200, a redirect, a body
-  // that is not the shape, a network error or no answer within
-  // ATTENTION_TIMEOUT_MS. `feature` is the feature's path, which its counts
-  // must be under.
-  const askAttention = async (path, feature) => {
+  // that is not JSON, a network error or no answer within
+  // ATTENTION_TIMEOUT_MS.
+  const ask = async (path) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ATTENTION_TIMEOUT_MS);
     try {
@@ -814,12 +927,20 @@
       if (response.status !== 200) {
         return undefined;
       }
-      return attentionOf(await response.json(), feature);
+      return await response.json();
     } catch {
       return undefined;
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  // What an attention address answers, {attention, counts}, or undefined
+  // for any failure or a body that is not the shape. `feature` is the
+  // feature's path, which its counts must be under.
+  const askAttention = async (path, feature) => {
+    const body = await ask(path);
+    return body === undefined ? undefined : attentionOf(body, feature);
   };
 
   // The words a reader hears after a name for its number, ", 3 need you",
@@ -896,6 +1017,26 @@
     const num = text("span", "num", shownCount(count));
     num.setAttribute("aria-hidden", "true");
     node.append(num);
+  };
+
+  // Gives the row Notifications, or the Settings tab, how many notifications
+  // are new, or takes it away: the number after its name, plain, "99+" past
+  // 99, and the words ", 3 new" for a reader in its label. Its name is the
+  // label, written when it was drawn.
+  const markUnread = (link, unread) => {
+    const label = link.querySelector(".label");
+    for (const old of link.querySelectorAll(".unread, .said")) {
+      old.remove();
+    }
+    if (unread === undefined) {
+      link.setAttribute("aria-label", label.textContent);
+      return;
+    }
+    link.removeAttribute("aria-label");
+    label.append(said(`${unread} new`));
+    const shown = text("span", "unread", shownCount(unread));
+    shown.setAttribute("aria-hidden", "true");
+    link.append(shown);
   };
 
   // Draws an answer on a node that carries data-attention: a page's when it
@@ -1034,6 +1175,62 @@
     }
   }
 
+  // <platform-unread>, how many notifications are new, for a page such as the
+  // core's /settings to put in its row to the list: the number the bar has,
+  // in plain mono text, and ", 3 new" for a reader, or nothing. It never asks
+  // the service itself: it shows the bar's answer, and the bar's next one.
+  const UNREAD_STYLE = `
+    :host {
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      font-size: var(--text-mono-size);
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+    .said {
+      font-size: 0;
+      line-height: 0;
+    }
+  `;
+  // Made once, at the first drawing, and shared by every <platform-unread>.
+  let unreadSheet = null;
+
+  class PlatformUnread extends HTMLElement {
+    #listeners = null;
+
+    connectedCallback() {
+      if (!this.shadowRoot) {
+        this.attachShadow({ mode: "open" });
+      }
+      this.#listeners?.abort();
+      this.#listeners = new AbortController();
+      window.addEventListener(UNREAD_EVENT, () => this.#draw(), {
+        signal: this.#listeners.signal,
+      });
+      this.#draw();
+    }
+
+    disconnectedCallback() {
+      this.#listeners?.abort();
+      this.#listeners = null;
+    }
+
+    #draw() {
+      if (unreadSheet === null) {
+        unreadSheet = new CSSStyleSheet();
+        unreadSheet.replaceSync(UNREAD_STYLE);
+      }
+      this.shadowRoot.adoptedStyleSheets = [unreadSheet];
+      if (shownUnread === undefined) {
+        this.shadowRoot.replaceChildren();
+        return;
+      }
+      const shown = text("span", "shown", shownCount(shownUnread));
+      shown.setAttribute("aria-hidden", "true");
+      this.shadowRoot.replaceChildren(said(`${shownUnread} new`), shown);
+    }
+  }
+
   class PlatformNav extends HTMLElement {
     static observedAttributes = ["current", "section"];
 
@@ -1049,6 +1246,10 @@
     // How many times each address has been asked, so only the latest
     // question's answer is drawn.
     #asked = new Map();
+    // How many notifications are new, from 1, or undefined for none or no
+    // answer, and how many times the service has been asked.
+    #unread = undefined;
+    #unreadAsked = 0;
     // The paths of the parts whose pages are open, read from storage at the
     // first drawing, and the part the person was last in.
     #open = null;
@@ -1121,6 +1322,7 @@
     // the others. `again` forgets what was remembered first, for a page that
     // dispatched ATTENTION_EVENT.
     #updateAttention(again) {
+      this.#updateUnread(again);
       for (const [path, feature] of this.#attentionPaths()) {
         if (again) {
           forget(path);
@@ -1143,6 +1345,48 @@
           this.#setAttention(path, answer);
         });
       }
+    }
+
+    // The same for the notification service's number, which is not a
+    // feature's and so is not in /api/nav: asked whatever it says.
+    #updateUnread(again) {
+      if (again) {
+        forget(UNREAD_PATH);
+      }
+      const known = unreadRemembered();
+      if (known !== undefined) {
+        this.#setUnread(known);
+        return;
+      }
+      const question = ++this.#unreadAsked;
+      ask(UNREAD_PATH).then((body) => {
+        // A later question was asked meanwhile: its answer is the one.
+        if (this.#unreadAsked !== question) {
+          return;
+        }
+        const unread = body === undefined ? undefined : unreadOf(body);
+        if (unread !== undefined) {
+          rememberUnread(unread);
+        }
+        this.#setUnread(unread);
+      });
+    }
+
+    // Draws the number in place, on the row and the tab that carry
+    // data-unread, and tells <platform-unread>. None new is no number.
+    #setUnread(answer) {
+      const unread = answer === undefined || answer < 1 ? undefined : answer;
+      if (unread === this.#unread) {
+        return;
+      }
+      this.#unread = unread;
+      shownUnread = unread;
+      for (const node of this.shadowRoot.querySelectorAll("[data-unread]")) {
+        markUnread(node, unread);
+      }
+      window.dispatchEvent(
+        new CustomEvent(UNREAD_EVENT, { detail: { unread: unread ?? null } }),
+      );
     }
 
     #setAttention(path, answer) {
@@ -1215,7 +1459,17 @@
         a.setAttribute("aria-current", "page");
       }
       this.#attentionOn(a, entry);
+      this.#unreadOn(a, entry);
       return a;
+    }
+
+    // The row or tab that carries the number of new notifications: drawn
+    // now, and found by data-unread when the answer comes.
+    #unreadOn(node, entry) {
+      if (entry.unread) {
+        node.dataset.unread = "";
+        markUnread(node, this.#unread);
+      }
     }
 
     // A button that shows and hides a list: it closes on Escape, giving
@@ -1260,11 +1514,15 @@
         home,
         ...features,
         memory,
+        // Settings carries the number of new notifications, since the phone
+        // has no room for a sixth tab, and its page leads to the list, which
+        // is marked as under it.
         {
           name: "Settings",
           path: "/settings",
           icon: "settings",
-          here: this.getAttribute("current") === "settings",
+          here: ["settings", "notifications"].includes(this.getAttribute("current")),
+          unread: true,
         },
       ];
     }
@@ -1354,6 +1612,7 @@
         a.setAttribute("aria-current", "page");
       }
       this.#attentionOn(a, entry);
+      this.#unreadOn(a, entry);
       return a;
     }
 
@@ -1521,6 +1780,15 @@
       );
       const theme = themeButton("row theme", drawWords, signal);
       theme.dataset.key = "theme";
+      // The list of notifications, right above Settings, with how many are
+      // new: a link, on its page the one marked.
+      const notifications = this.#row({
+        name: "Notifications",
+        path: NOTIFICATIONS_PATH,
+        icon: "bell",
+        here: this.getAttribute("current") === "notifications",
+        unread: true,
+      });
       const settings = this.#row({
         name: "Settings",
         path: "/settings",
@@ -1537,7 +1805,7 @@
           text("span", "", "Platform"),
         ),
         parts,
-        element("div", { class: "foot" }, settings, theme),
+        element("div", { class: "foot" }, notifications, settings, theme),
       );
     }
 
@@ -1580,5 +1848,8 @@
   }
   if (!customElements.get("platform-theme")) {
     customElements.define("platform-theme", PlatformTheme);
+  }
+  if (!customElements.get("platform-unread")) {
+    customElements.define("platform-unread", PlatformUnread);
   }
 })();

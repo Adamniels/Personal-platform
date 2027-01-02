@@ -4,7 +4,7 @@
 // new. See "The list" in notifications/README.md.
 import { Button, EmptyState, PageHeader, Status } from "@platform/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Listed, NotificationsApi } from "./api";
+import { type Listed, type NotificationsApi, tellTheMenu } from "./api";
 import styles from "./list.module.css";
 import { SITE, TITLE_ID } from "./settings";
 
@@ -108,7 +108,10 @@ export function List({ api, now }: ListProps) {
 		if (!rows || !newest || marked.current === newest.id) return;
 		if (!rows.some((row) => row.read_at === null)) return;
 		marked.current = newest.id;
-		api.markShown(newest.id).catch(() => undefined);
+		api
+			.markShown(newest.id)
+			.then(tellTheMenu)
+			.catch(() => undefined);
 	}, [api, rows]);
 
 	// With nothing in the list, whether a device is on, to say how to turn one on.
