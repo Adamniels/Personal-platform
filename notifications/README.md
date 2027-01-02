@@ -10,10 +10,12 @@ issue, #818.
 
 So far it starts, everywhere the platform does, with its database, its routes and its settings;
 the owner turns notifications on on a device at `/notifications/settings` and sends himself a test
-notification, see "Devices" and "Sending". What sources send, the list and the groups come with the
-cards after this one. It is a service, not a feature: like the brain and the MCP service it is in
-`infra/services.json` and both Caddyfiles and not in `features.toml`, and its row in the menu comes
-with a later card.
+notification, see "Devices" and "Sending"; and a source says its groups, sends a notification, now
+or at a time, and replaces or takes back one not yet sent, which the loop sends to each device, see
+"How a feature sends a notification". The page for the list and the choices, and the first real
+source, come with the cards after this one. It is a service, not a feature: like the brain and the
+MCP service it is in `infra/services.json` and both Caddyfiles and not in `features.toml`, and its
+row in the menu comes with a later card.
 
 ## Why C#
 
@@ -37,13 +39,17 @@ once several small services would share such libraries.
 - `POST /notifications/api/devices/{id}/test`, the test notification: `200` with the device once a
   push service took it, `404` for a device the user does not have, another user's included, `409`
   for one that is off, or that its push service says is gone, and `502` when it was not taken.
+- `PUT /notifications/api/source/groups`, `POST /notifications/api/source/notifications` and
+  `DELETE /notifications/api/source/waiting/{slot}?to=…`, a source's three, with its key and never
+  a token, see "Sources" and "How a feature sends a notification".
 - `GET /notifications` and `GET /notifications/settings`, the pages, `web/`'s build, behind the
   `Page` policy: without a session a `303` to `/auth/refresh?return_to=…`, the core's refresh. The
   built files are under `/notifications/assets/`, and the service worker is
   `/notifications/sw.js`, both with no token, and anything else under `/notifications` is `404`.
 
 Every request that changes state must carry the platform's own `Origin`, PlatformAuth's middleware
-in front of routing. Its API is under `/notifications/api/`, port 8086.
+in front of routing, but a source's, see "Sources". Its API is under `/notifications/api/`, port
+8086.
 
 ### Agents
 
@@ -54,8 +60,14 @@ a route added later is covered. Agents reading or sending notifications is not i
 ## Sources
 
 A source authenticates with a key of its own, `Authorization: Bearer ntf_…`, as Dev flow's workers
-do, since a background loop has no user's token. The key names the source, and will let it send and
-withdraw that source's notifications and nothing else. There are three, each a setting given to the
+do, since a background loop has no user's token. The key names the source, and lets it say its
+groups, send its notifications and take them back, and nothing else: it reads no list, no device
+and no setting, and opens no user's route, which answers it as no token, a `401` or the redirect to
+refresh. A source's route takes only a key, `SourceAuthentication` in `src/Notifications/Sources/`:
+no key, a wrong one, a user's token and an agent's are a `401` with an empty body, and the cookie is
+never read, so a browser's session cannot reach one. So the source routes sit outside the `Origin`
+check, as Dev flow's worker routes do: no browser sends the header by itself. The key in a request
+is never logged, and neither are a title and a body. There are three, each a setting given to the
 service and to its source, under the name the source knows it by:
 
 | Source          | The service's setting       | The source's                  |
@@ -71,8 +83,120 @@ key's SHA-256, made as it starts, and compares a presented key with every one in
 `SourceKeys` in `src/Notifications/Settings/`. Nothing reads the callers' settings yet, and neither
 caller waits for the service: each goes on when it is down.
 
+Only `backup` and `release` may send to `everyone`, and take back from everyone, since their news
+is every account's, as the backup line on Home is shown to every account; `devflow` gets `403`.
+Which may is written beside the key's setting, `SourceKeys.Entries`.
+
 Whoever holds a key and can reach the service can send false notifications in that source's name
 until it is changed, so a notification's link is only ever a path on the platform.
+
+## How a feature sends a notification
+
+Written for whoever adds the next source. The service knows nothing about any feature: it never
+asks whether a card stopped or how many cards are due. A source works out its own condition and
+sends, and the service accepts, holds it until its time, judges whether the owner wants its group,
+sends it to each of his devices and keeps it in his list. A new source needs a key, its list of
+groups and its calls, and no change to the service's code but its key's setting, in
+`SourceKeys.Entries`, and the settings that carry the key to it, see "Sources". The routes are in
+`src/Notifications/Sources/`, and their schema is `contracts/notifications/openapi.json`. Every call
+carries `Authorization: Bearer ntf_…`; a source keeps working when the service is down, and
+sends again later, which `id` makes safe.
+
+**Say its groups, as it starts.** `PUT /notifications/api/source/groups`:
+
+```json
+{"name": "Dev flow", "groups": [
+  {"key": "stopped", "name": "Something stopped", "description": "A card or a feature stopped and waits for you.", "on_by_default": true},
+  {"key": "decisions", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
+]}
+```
+
+`name` is shown above the groups, and the groups in the order given. It is the whole list, `204`,
+and safe to send again: a name, a description, a default and the order change, a new group is
+added, and one left out is no longer offered, is refused when sent to, and makes one waiting in it
+off when it is due. What the owner chose for a group is kept, one left out included, for when it is
+offered again. Two sources may have the same `name`; their groups are then shown together under it,
+as Backups and Releases are under Platform. The rows are in `groups`, one source's never touched by
+another's PUT.
+
+**Send a notification.** `POST /notifications/api/source/notifications`:
+
+```json
+{"id": "card-812-stopped-3", "group": "stopped", "to": "<user id>",
+ "title": "A card stopped", "body": "#812 stopped: its check failed twice.",
+ "path": "/devflow/cards/812", "send_at": "2027-01-03T08:00:00+01:00", "slot": "card-812"}
+```
+
+`202` when accepted. `send_at` and `slot` are optional: without `send_at` it is sent now, and one
+whose time has passed, as after the service or the source was down, is sent at once.
+
+- `id`, chosen by the source: the same `id` twice from one source to one user is one notification,
+  even with other words, so sending again after a failed request is safe. An `id` already known,
+  waiting, sent, replaced or taken back, changes nothing and is `202` too. Make it name the event,
+  so a new event, or the same thing worked out again, gets a new one.
+- `group`, one of the source's keys. Whether the owner wants it is judged when it is due, not when
+  it was accepted: turned off meanwhile, it is neither sent nor listed.
+- `to`, a user's id, or `everyone`, every account that has used notifications, see "Who it is
+  for", which only `backup` and `release` may send to; `devflow` gets `403`.
+- `title`, at most 120 characters, and `body`, at most 300, plain text, never markup, and never
+  empty. A source shortens its own text: too long is refused, never cut.
+- `path`, where a press leads, on the phone and in the list: a path on the platform, beginning with
+  exactly one `/`, with no `\`, whitespace or control character, so never an address elsewhere,
+  since whoever holds a leaked key could otherwise lead the owner anywhere.
+- `send_at`, RFC 3339 with an offset, at most a year away.
+- `slot`, at most 200 characters, see below. `id` is at most 200 too.
+
+What is malformed is a `422` whose `errors` name each field, and nothing is kept.
+
+**Replace or take back one not yet sent, with `slot`.** At most one waiting notification of a
+source's to one user is in a slot: a new one in it replaces the one waiting, which is then never
+sent, and `DELETE /notifications/api/source/waiting/{slot}?to=<user id or everyone>` takes back the
+one waiting, `204` whether or not anything waited. One already sent in the slot is left as it was,
+in the list and on the phone; the new one waits beside it. A slot is the source's own name for "the
+one notification about this", and the two worked examples are:
+
+- **Review, "12 cards are due, tomorrow at 08:00".** Each time the owner grades or adds cards,
+  Review works out how many will be due tomorrow morning and, when it is worth saying, sends
+  `{"id": "due-2027-01-03@2027-01-02T17:40:12Z", "slot": "due-2027-01-03", "send_at":
+  "2027-01-03T08:00:00+01:00", "title": "12 cards are due", …}`. When the count changes to 15
+  before 08:00 it sends again with a new id, made when it worked the count out again, in the same
+  slot, which replaces the one waiting, so the owner gets one notification, with the count as it
+  was last worked out. An id made of the count alone would go wrong: back at 12, it is an id
+  already known, which changes nothing, and 15 would be sent. When nothing will be due it takes
+  the slot back. The condition, "more than 20 are due" or any other, is Review's, never the
+  service's. The slot names the day, so tomorrow's notification never replaces today's, which has
+  been sent.
+- **Workbench, "starts in 10 minutes".** When a session is planned for 14:00, Workbench sends
+  `{"id": "session-41-r1", "slot": "session-41", "send_at": "…T13:50:00…", "title": "A session
+  starts in 10 minutes", …}`, the id holding the session's revision. Moved to 15:00, it sends
+  `session-41-r2` in the slot `session-41`, replacing the 13:50 one with a 14:50 one; cancelled,
+  it takes back `session-41`.
+  Once 13:50 has passed and it was sent, moving the session sends a new one beside it.
+
+A notification waiting is held in `notifications`, and sent by the loop, see "Sending". The service
+never holds the source's condition, only what to say and when.
+
+## Who it is for
+
+A notification is for one user, or for `everyone`: each account that has used notifications, the
+`recipients`, from the first time it opens a page of this service, turns on a device or asks for
+its number of unread. A notification to a user who is not one yet makes them one. `everyone` is
+the recipients when the notification is accepted, each with a notification of their own, and
+taking one back from `everyone` takes it back from each. A user with no device still gets it in
+the list.
+
+Recording a recipient on a GET, a page or the number of unread, is the one state this service
+changes on a GET, a named exception in "How a feature authenticates" in
+`High-level/docs/feature-contract.md`: it is an insert of the account's own id and the time, which
+does nothing when it is one already, so a forged request gains nothing. A page whose insert fails
+is served all the same, and the next one tries again.
+
+`recipients` and `groups` are the two tables not scoped to a user, which `IsolationTests` names as
+the exceptions. `groups` is the sources' own lists and holds nothing about a person.
+`recipients` holds only the ids of the accounts and when each was first seen, which the loop reads
+with no user to know whose notifications to look at, as Dev flow's `poll_targets`, and everything
+after that runs as the user through the door. Everyone may read it, but a row is added only as its
+own user, and the app can neither change nor remove one.
 
 ## How it pushes
 
@@ -142,6 +266,31 @@ Anything else, a `429`, a `5xx`, a redirect, or no answer in time, leaves it on 
 page says "Sent", never "Delivered": a push service taking a message does not prove that the phone
 showed it.
 
+**The loop**, `Sender` and `SendLoop` in `src/Notifications/Sending/`, sends what sources sent. It
+looks as the service starts, every 5 seconds after, and at once when something is accepted for
+now. Each look reads `recipients` with no user, the one thing it reads so, and then, as each
+recipient through the door:
+
+1. Each waiting notification whose `send_at` has come is taken with `FOR UPDATE SKIP LOCKED` and
+   judged: when its group is on, the owner's choice in `group_choices` or else the group's
+   default, it is `sent`, in the list, with a row in `deliveries` for each of the user's devices
+   that is on; when it is off, or its group is no longer offered, it is `off`, neither sent nor
+   listed.
+2. Each delivery due is taken with `FOR UPDATE SKIP LOCKED` and moved a minute on, its lease, in
+   one transaction, then sent outside any transaction, eight at a time, each recorded as it ends,
+   so one device that is slow or failing holds back no other. So two loops at once, as two
+   processes would be, send a notification to a device once: each takes a row the other has not.
+   A push service that fails, `Failed` above, is tried again after 1, 5, 15 and 60 minutes and
+   then hourly, for as long as the next try is within a day of the first, and then given up,
+   `failed`, leaving the device on. One that is gone turns the device off, as the test does.
+3. Once a day, the notifications settled more than 30 days ago are removed, with their
+   deliveries.
+
+A crash between sending and recording can send one twice, when its lease runs out; the
+notification's id is its `tag` on the device, so the device shows one. The message is the
+notification's id, title, body and path. Nothing it logs holds a title, a body or a key: ids and
+the push service's answer.
+
 **Why not the WebPush package.** The card named `WebPush` 1.0.13 from NuGet for the encryption and
 the signing. That package sends only the drafts before the RFCs: `Content-Encoding: aesgcm` with
 `Encryption` and `Crypto-Key` headers, and `Authorization: WebPush <jwt>` with the key in
@@ -208,9 +357,11 @@ Where each comes from:
 `infra/README.md`. The migrations are `migrations/*.sql`, embedded in the assembly, and `migrate`
 applies them as the owner, with `NOTIFICATIONS_OWNER_DATABASE_URL`, through `PlatformData`'s
 migrator, see `libs/dotnet/PlatformData/README.md`. The first holds only the default privileges, as
-Review's does, and the second `devices`, see "Devices"; each table comes with the card that needs
-it, scoped by user through the door, `UserDb`, with row level security, which `IsolationTests`
-holds every table to.
+Review's does, the second `devices`, see "Devices", the third `groups`, `group_choices` and
+`recipients`, the fourth `notifications` and the fifth `deliveries`, see "How a feature sends a
+notification", "Who it is for" and "Sending". Each table comes with the card that needs it, scoped
+by user through the door, `UserDb`, with row level security, which `IsolationTests` holds every
+table to but `groups` and `recipients`, the two exceptions it names, see "Who it is for".
 
 ## The page
 
