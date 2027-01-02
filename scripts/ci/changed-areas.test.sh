@@ -266,7 +266,7 @@ nothing="$(areas)"
 bad=""
 for path in docs/README.md High-level/docs/how-we-build.md desk/docs/x.md Core/docs/core-architecture.md \
   Brain/docs/data-model.md canary/docs/x.md review/docs/x.md devflow/docs/devflow-architecture.md \
-  devflow/README.md review/README.md e2e/README.md contracts/README.md infra/README.md \
+  devflow/README.md review/README.md notifications/README.md e2e/README.md contracts/README.md infra/README.md \
   infra/hosted/README.md libs/dotnet/README.md demo/README.md; do
   got="$(summary "$path")"
   [ "$got" = "$nothing" ] || bad="$bad"$'\n'"     $path: $got"
@@ -303,6 +303,7 @@ reach "a contract reaches who reads it: brain" "$(areas brain web e2e dotnet=rev
 reach "a contract reaches who reads it: review" "$(areas web e2e dotnet=review)" "contracts/review/openapi.json"
 reach "a contract reaches who reads it: devflow" "$(areas web e2e dotnet=devflow)" "contracts/devflow/openapi.json"
 reach "a contract reaches who reads it: github" "$(areas dotnet=devflow)" "contracts/github/pull.json"
+reach "a contract reaches who reads it: notifications" "$(areas web e2e dotnet=devflow,notifications)" "contracts/notifications/openapi.json"
 reach "a contract folder no rule names runs everything" "$everything" "contracts/newthing/x.json"
 bad=""
 for dir in "$here"/../../contracts/*/; do

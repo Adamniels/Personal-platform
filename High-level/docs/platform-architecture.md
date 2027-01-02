@@ -467,9 +467,12 @@ about the person.
 Scope: accept a delivery request from a feature or from the user, hold it until its time or
 condition, deliver it, record that it was delivered. Nothing else.
 
-Its language gets picked when it is designed. It is scheduling and delivery, nothing model
-shaped, and it holds no memory, so Rust would fit and would extend the same practice motive
-behind the core.
+It is C#, in `notifications/`, picked when it was designed, see `notifications/README.md`. It is
+scheduling and delivery, nothing model shaped, and it holds no memory, so Rust would fit and would
+extend the same practice motive behind the core. C# won because `libs/dotnet/PlatformAuth` and
+`libs/dotnet/PlatformData` already hold token verification and isolation between users, security
+code whose flaws are silent, which Rust would need written again. Rust becomes the better choice
+once several small services would share such libraries.
 
 ---
 

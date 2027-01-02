@@ -22,6 +22,7 @@ on a page, see "Releasing from a page". CI runs
 | `review`   | `platform-hosted/review`    | 8083       | through the proxy                        |
 | `devflow`  | `platform-hosted/devflow`   | 8084       | through the proxy                        |
 | `agents`   | `platform-hosted/agents`    | 8085       | through the proxy, at `/mcp`             |
+| `notifications` | `platform-hosted/notifications` | 8086 | through the proxy, at `/notifications`, and by Dev flow and the backup job directly |
 | `proxy`    | `platform-hosted/proxy`     | 80         | published, `127.0.0.1:9080` by default   |
 | `backup`   | `platform-hosted/backup`    | nothing    | runs the nightly backup, see "Backups"   |
 
@@ -39,6 +40,18 @@ the proxy's published address, which the second command of "Add a machine" names
 this copy runs on, since that machine cannot reach its own public origin. `DEVFLOW_RELEASE` is
 `${PLATFORM_RELEASE:-dev}`, the release's tag, which a machine's `hello` answers so its program can
 update itself.
+
+The notification service, `notifications`, sends real Web Push here, the only place besides a copy
+of a feature opened under Try it: the compose file sets `NOTIFICATIONS_PUSH=web` itself, so the
+hosted copy never fakes it, and its `.env` holds the VAPID key it signs with,
+`NOTIFICATIONS_VAPID_KEY`, and each source's key, `NOTIFICATIONS_KEY_DEVFLOW`,
+`NOTIFICATIONS_KEY_BACKUP` and `NOTIFICATIONS_KEY_RELEASE`, each made as `.env.example` says. Dev flow
+is given its key and the service's address as `DEVFLOW_NOTIFICATIONS_KEY` and
+`DEVFLOW_NOTIFICATIONS_URL`, and the backup job as `BACKUP_NOTIFICATIONS_KEY` and
+`BACKUP_NOTIFICATIONS_URL`, a key passed empty when unset; neither waits for the service, and each
+goes on when it is down. The release program reads its own key from `.env`, from a later card. Its
+database, `notifications`, is made by `infra/postgres/initdb/notifications.sh` at a release, as
+step 4 of "Releasing" says. See `notifications/README.md`.
 
 The proxy is the only container published, plain HTTP on the loopback. HTTPS is terminated in
 front of it, by `tailscale serve` on the real copy and by a test front in `check.sh`, so the proxy
@@ -262,7 +275,10 @@ step as it starts:
    its own run of `openssl rand -hex 24`. So does Dev flow's code host, `DEVFLOW_CODE_HOST=github`,
    which came with the code host's slice: the hosted copy names its mode, since Dev flow's default
    elsewhere is the fake, which must never be on where real data is. With `github`, the GitHub
-   App's four settings are required too, see step 3 of "Setting it up".
+   App's four settings are required too, see step 3 of "Setting it up". The notification
+   service's came with it: a copy set up before it refuses every release until its two passwords,
+   `NOTIFICATIONS_OWNER_PASSWORD` and `NOTIFICATIONS_APP_PASSWORD`, the three sources' keys and
+   `NOTIFICATIONS_VAPID_KEY` are in `.env`, each made as `.env.example` says.
 5. **Back up**, with `backup now`. Its time names the backup in any later message.
 6. **Migrate**, each `<name>-migrate` service in the compose file's order, one at a time.
 7. **Start** the new containers, `docker compose up -d`, which replaces those whose image or
