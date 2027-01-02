@@ -314,9 +314,10 @@ before the page paints, and applies the theme the person chose, if any.
 What the bar holds: from 640px up the menu, 240px wide and fixed to the window's left edge from its
 top to its bottom. At its top the mark, linking to `/`, and "Platform"; then Home, one part per
 feature in the order `/api/nav` gives, and Memory, each with its icon and its name; and at its
-bottom, which stays while the middle scrolls, Settings, to the core's `/settings`, and the theme
-button. Home has Lucide's `house` icon, Memory `database`, Settings `settings`, and a feature the
-icon its registry entry names. The icons live in `nav.js`, in `ICONS`, as path data copied from
+bottom, which stays while the middle scrolls, Notifications, to the notification service's list
+`/notifications`, with how many are new, then Settings, to the core's `/settings`, and the theme
+button. Home has Lucide's `house` icon, Memory `database`, Notifications `bell`, Settings
+`settings`, and a feature the icon its registry entry names. The icons live in `nav.js`, in `ICONS`, as path data copied from
 `lucide-react`, and a feature's planning adds its icon there in the same slice as its registry
 entry; a feature whose icon `ICONS` does not hold, or that names none, gets the fallback `box`.
 Memory, to `/brain`, opens the brain's memory centre. The brain is not a feature and has no
@@ -357,7 +358,8 @@ the `page-path` class in `page.css`. Who is logged in, the password, the agent k
 logging out are all on Settings. On phone the menu goes: its parts move to a tab bar at the bottom
 in the menu's order, Home, the features, Memory and Settings, which with Dev flow and Review are
 five tabs, each named in full; past five the first four show and More holds the rest, Settings
-last, and the theme button is the one on Settings. A part's pages are a native select at the top
+last, and the theme button is the one on Settings. There is no tab for Notifications: the Settings
+tab carries the number of new ones, and Settings begins with the row to the list. A part's pages are a native select at the top
 of the page, labelled "Page", full width by the field rule, shown only below 640px and only where
 the part the page is in has pages, with the page's path and title right under it. It lists them with the page `section` marks chosen, or,
 without it, the page the address is under, and choosing one goes as a press on the page's link in
@@ -365,8 +367,9 @@ the menu does, `platform-nav-go` first. A page of a part with pages carries the 
 `sections`, a flag, on its `<platform-nav>` in its HTML, as Dev flow's, Review's and Memory's
 `index.html` do, so `page.css` holds the select's room before the script runs and the content does
 not move when it draws; `section`, the path the menu marks, is a different attribute. Settings
-leads to the account's pages, `/settings/password` and `/settings/agents`, shows the platform's
-own state, and links to Canary, which is not in the menu;
+begins with a card of one row, "Notifications", to the list, with the number of new ones, leads to
+the account's pages, `/settings/password` and `/settings/agents`, and to Notification settings,
+shows the platform's own state, and links to Canary, which is not in the menu;
 its theme button is `<platform-theme>`, which `nav.js` defines from the code of the bar's own, so
 a page can hold the button without the bar. How each of these looks is section 3 of
 `design/DESIGN.md`.
@@ -400,6 +403,23 @@ when a page loads, at most a minute late; nothing pushes a change to a page of a
 contract a feature answers, and why the browser asks and not the core, is "The attention
 endpoint" in `High-level/docs/feature-contract.md`.
 
+**The bell.** The row Notifications, right above Settings, carries how many notifications are new,
+from the notification service's `GET /notifications/api/unread`, `{"unread": n}`: plain mono text in
+`--text-3`, as a page's number, "99+" past 99, never amber, since amber means something needs the
+person and Dev flow's own number already says that for the same things; a screen reader hears
+"Notifications, 3 new". On phone the Settings tab carries it on its icon's corner, in
+`--surface-3` with `--text`. The service is not a feature and has no entry in `/api/nav`, so the
+bar holds the row and its address itself, as it holds Settings, and asks it whatever `/api/nav`
+answered, exactly as an attention address: once the links are drawn, never waited for, remembered
+for 60 seconds under `platform-nav-attention:/notifications/api/unread`, and asked again on
+`platform-nav-attention`, which the list dispatches once it has marked something read and the page
+a device's notification opens once it has marked that one. Any failure, or 0, is no number. The
+bar dispatches `platform-nav-unread` on `window` with the number, or `null`, whenever what it shows
+changes, and `<platform-unread>`, which `nav.js` defines, shows the same number where a page puts
+it, as Settings does in its row to the list, so the core never calls the service. The row is
+marked on the list, whose page carries `current="notifications"`; Notification settings, a page
+under Settings, carries `current="settings"`.
+
 `current` names what the page is: `home` on the core's front page, `brain` in the memory centre,
 `settings` on the settings page, otherwise the feature's prefix without the slash. Its part is
 marked, its row inverted and, for Home and Settings, the link `aria-current="page"`, and changing
@@ -407,8 +427,8 @@ the attribute, or `section`, re-renders the bar. The core's pages under Settings
 `current="settings"`, so Settings is marked on them; a page in no part, as Canary's and the logout
 page, carries no `current`, and nothing is marked. The bar is never told a name for the page: the
 page names itself. It writes every name as text, and links only to a path that starts with `/` and
-not `//`. When `/api/nav` fails, a 401 or a network error, it shows Home, Memory and Settings, the
-links it holds itself: it never redirects and never refreshes the session. The core's own pages use it
+not `//`. When `/api/nav` fails, a 401 or a network error, it shows Home, Memory, Notifications and
+Settings, the links it holds itself: it never redirects and never refreshes the session. The core's own pages use it
 too, see "The core's frontend" in `Core/docs/core-architecture.md`, and leave it off the login and
 registration pages, where nobody is logged in.
 

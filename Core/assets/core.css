@@ -1073,6 +1073,18 @@ a.worker-row:hover {
   color: var(--text-2);
 }
 
+/* The card to the list of notifications, the first on Settings, as wide as
+   the row of cards, its number, from <platform-unread>, at the row's end
+   before the chevron. */
+.cards > .settings-told {
+  flex-basis: 100%;
+}
+
+.settings-rows platform-unread {
+  flex: none;
+  margin-left: auto;
+}
+
 /* Settings › Release: its cards in a row, wrapping, so they stack on phone.
    What runs and the last release are narrow; what is new takes the most. */
 .release {

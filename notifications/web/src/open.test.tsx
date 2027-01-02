@@ -1,6 +1,11 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { ApiError, type Listed, type NotificationsApi } from "./api";
+import {
+	ApiError,
+	type Listed,
+	MENU_ASKS_AGAIN,
+	type NotificationsApi,
+} from "./api";
 import { Open } from "./open";
 
 afterEach(cleanup);
@@ -41,7 +46,13 @@ function api(markOne: NotificationsApi["markOne"]): NotificationsApi {
 
 describe("the open page marks it read and goes to its path", () => {
 	test("once it is marked, to the path the service answers", async () => {
-		const go = vi.fn();
+		const told = vi.fn();
+		window.addEventListener(MENU_ASKS_AGAIN, told);
+		// The menu is told before the page goes, so the next page asks its number anew.
+		const toldBefore: number[] = [];
+		const go = vi.fn(() => {
+			toldBefore.push(told.mock.calls.length);
+		});
 		const service = api(async () => listed());
 		render(
 			<Open
@@ -58,6 +69,8 @@ describe("the open page marks it read and goes to its path", () => {
 		);
 		expect(service.markOne).toHaveBeenCalledWith(ID);
 		expect(go).toHaveBeenCalledTimes(1);
+		expect(toldBefore).toEqual([1]);
+		window.removeEventListener(MENU_ASKS_AGAIN, told);
 	});
 
 	test("also when marking it fails, to the path beside its id", async () => {

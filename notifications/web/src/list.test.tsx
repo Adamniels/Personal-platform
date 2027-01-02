@@ -7,7 +7,13 @@ import {
 	within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { Device, Listed, ListPage, NotificationsApi } from "./api";
+import {
+	type Device,
+	type Listed,
+	type ListPage,
+	MENU_ASKS_AGAIN,
+	type NotificationsApi,
+} from "./api";
 import { dayHeading, List } from "./list";
 
 afterEach(cleanup);
@@ -141,6 +147,28 @@ describe("the list of notifications", () => {
 		expect(third?.dataset.new).toBe("false");
 	});
 
+	test("tells the menu once it has marked, so its number goes", async () => {
+		const told = vi.fn();
+		window.addEventListener(MENU_ASKS_AGAIN, told);
+		try {
+			let marked: () => void = () => undefined;
+			const api = fakeApi([{ notifications: [listed()], more: false }]);
+			api.markShown.mockReturnValue(
+				new Promise<void>((resolve) => {
+					marked = resolve;
+				}),
+			);
+			render(<List api={api} now={NOW} />);
+
+			await waitFor(() => expect(api.markShown).toHaveBeenCalled());
+			expect(told).not.toHaveBeenCalled();
+			marked();
+			await waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+		} finally {
+			window.removeEventListener(MENU_ASKS_AGAIN, told);
+		}
+	});
+
 	test("marks nothing when nothing is new", async () => {
 		const api = fakeApi([
 			{
@@ -156,6 +184,8 @@ describe("the list of notifications", () => {
 	});
 
 	test("a failed marking leaves the list as it is", async () => {
+		const told = vi.fn();
+		window.addEventListener(MENU_ASKS_AGAIN, told);
 		const api = fakeApi([{ notifications: [listed()], more: false }]);
 		api.markShown.mockRejectedValue(new Error("down"));
 		render(<List api={api} now={NOW} />);
@@ -163,6 +193,10 @@ describe("the list of notifications", () => {
 		await waitFor(() => expect(api.markShown).toHaveBeenCalled());
 		expect(rows()).toHaveLength(1);
 		expect(screen.queryByText(/down/)).toBeNull();
+		// Nothing changed, so the menu keeps its number.
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		window.removeEventListener(MENU_ASKS_AGAIN, told);
+		expect(told).not.toHaveBeenCalled();
 	});
 
 	test("shows 50 at a time, and Show more the ones before the last", async () => {

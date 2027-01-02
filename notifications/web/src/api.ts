@@ -62,6 +62,18 @@ export type NotificationsApi = {
 	markOne(id: string): Promise<Listed>;
 };
 
+/**
+ * The event that makes the menu, `<platform-nav>` from /design/nav.js, forget the number of new
+ * notifications it remembered for a minute and ask again. The page dispatches it once it has
+ * marked something read, so the bell is right at once.
+ */
+export const MENU_ASKS_AGAIN = "platform-nav-attention";
+
+/** Tells the menu what is new has changed, see {@link MENU_ASKS_AGAIN}. */
+export function tellTheMenu(): void {
+	window.dispatchEvent(new Event(MENU_ASKS_AGAIN));
+}
+
 /** A refusal, with the problem document's detail when it has one. */
 export class ApiError extends Error {
 	constructor(

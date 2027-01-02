@@ -709,8 +709,12 @@ of these pages, see "The look checks" in `e2e/README.md`.
 
 **The settings page, `/settings`,** is the account and the platform's own state on one page,
 `src/settings_page.rs` and `templates/settings.html`, reached from Settings at the bottom of the
-menu, its tab on a phone, and the only place that says who is logged in. It is two cards in a row of cards, Account and System, that stack on a phone. Account has the
-email, then rows to `/settings/password`, to `/settings/agents`, the row "Notifications",
+menu, its tab on a phone, and the only place that says who is logged in. It begins with a card of one row, "Notifications", "What the platform has told you", to
+`/notifications`, the list of notifications, with how many are new: `<platform-unread>` from
+`/design/nav.js`, which shows the number the menu asked the notification service for, so the core
+never calls the service, and shows nothing when the menu has none. Then two cards in a row of
+cards, Account and System, that stack on a phone. Account has the
+email, then rows to `/settings/password`, to `/settings/agents`, the row "Notification settings",
 "Choose what the platform tells you about", to `/notifications/settings`, the notification
 service's page, see `notifications/README.md`, the theme button and to `/auth/logout`, each an inset row pressed whole; the theme button is `<platform-theme>` from
 `/design/nav.js`, the code the menu's own button runs, so there is one implementation. System has
