@@ -894,8 +894,12 @@ The hosted copy's backup job writes a status file after every attempt, see "Back
 succeeded, "Last backup 5 hours ago", with the exact time in UTC in the element's `title`. It turns
 amber, led by the status dot, when the backup needs the owner, and then Home has it too, last: the last success is more than 26
 hours old, the last attempt failed, none has succeeded yet, or the file cannot be read. The
-platform has no notifications yet, so this line is how a backup that silently stopped gets seen,
-the next time the platform is opened. An alert waits for the notifications service.
+backup job also tells the owner, through the notification service, with the same 26 hours: a
+failed attempt at once, and, when no attempt has been made for 26 hours, "No backup for 26
+hours", a notification each attempt puts 26 hours ahead of itself and the next one replaces. Both
+lead here, to `/settings`. What neither catches is the whole Mac mini being off, since the service
+is silent too; then this line is how it gets seen, the next time the platform is opened. See
+"Backups" in `infra/hosted/README.md`.
 The line is in the settings page's System card, see "The settings page" above, and Home shows it
 only while it needs the owner, since a fine backup is nothing to act on.
 

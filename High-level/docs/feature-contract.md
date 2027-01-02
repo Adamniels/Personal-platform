@@ -141,13 +141,20 @@ Dev flow → notifications: PUT /notifications/api/source/groups, its five group
 and POST /notifications/api/source/notifications, each thing that came to wait for the owner, with
 Dev flow's own key. Without an answer it goes on, and says the groups and sends again at its
 next look, 30 seconds later; the id makes sending again one notification.
+
+Backup job → notifications: PUT /notifications/api/source/groups, its one group, as it starts,
+and POST /notifications/api/source/notifications, a failed attempt and the warning that none was
+made, due 26 hours after each attempt, with the backup job's own key, five seconds and at most two
+tries each. Without an answer the backup goes on, its result unchanged, and the next attempt sends
+again.
 ```
 
 The direction has no circle: the brain calls no feature, the notification service calls none back,
 and nothing calls the MCP service. How
 Review sends it is "What Review tells the brain" in `review/README.md`, how the MCP service
-calls the others is "Calling the services" in `agents/README.md`, and how Dev flow tells the
-owner is "Telling the owner" in `devflow/README.md`.
+calls the others is "Calling the services" in `agents/README.md`, and how Dev flow and the backup job
+tell the owner is "Telling the owner" in `devflow/README.md` and "Telling the owner" under "Backups" in
+`infra/hosted/README.md`.
 
 Nothing enforces any of this cryptographically today. The session is one cookie valid at every
 feature, so a feature backend receives a credential it could replay against any other one. Per

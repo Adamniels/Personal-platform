@@ -542,9 +542,9 @@ restore that a round trip test proves; see "Backups" in `infra/hosted/README.md`
 part of this system that cannot be rebuilt, and the hosted copy shares its machine with agents that
 run unattended, so the backups are what survives a dead disk or a bad command. The brain's export
 and import remain, as a way to move one account's memory to a file and into another brain, see
-"Export and import" in `Brain/README.md`; they are not the backup. Nothing alerts on a missed
-backup until the notifications service exists: until then the job's status file records each
-attempt.
+"Export and import" in `Brain/README.md`; they are not the backup. The job records each attempt
+in its status file, and tells the owner through the notification service when one failed or none
+was made for 26 hours.
 
 **The hosted copy is released by the owner, by command or on Settings › Release.** A release is
 `scripts/deploy/release.sh`, run from the hosted copy's own clone, either by the owner over SSH or

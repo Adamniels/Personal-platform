@@ -48,8 +48,8 @@ hosted copy never fakes it, and its `.env` holds the VAPID key it signs with,
 `NOTIFICATIONS_KEY_BACKUP` and `NOTIFICATIONS_KEY_RELEASE`, each made as `.env.example` says. Dev flow
 is given its key and the service's address as `DEVFLOW_NOTIFICATIONS_KEY` and
 `DEVFLOW_NOTIFICATIONS_URL`, and the backup job as `BACKUP_NOTIFICATIONS_KEY` and
-`BACKUP_NOTIFICATIONS_URL`, a key passed empty when unset; neither waits for the service, and each
-goes on when it is down. The release program reads its own key from `.env`, from a later card. Its
+`BACKUP_NOTIFICATIONS_URL`, both passed empty when the key is unset; neither waits for the service,
+and each goes on when it is down. The release program reads its own key from `.env`, from a later card. Its
 database, `notifications`, is made by `infra/postgres/initdb/notifications.sh` at a release, as
 step 4 of "Releasing" says. See `notifications/README.md`.
 
@@ -519,8 +519,9 @@ time; a second started meanwhile waits for the first.
    `--aws-sigv4` and carrying the `Content-MD5` a bucket with Object Lock requires. The key id and
    key reach `curl` as a config file on a file descriptor, never as arguments, so neither shows in
    a process list.
-4. The status file is written, and local files dated, by their names, more than
-   `BACKUP_KEEP_LOCAL_DAYS` days ago are removed. A failed run removes nothing.
+4. The status file is written, the owner is told, see "Telling the owner" below, and local files
+   dated, by their names, more than `BACKUP_KEEP_LOCAL_DAYS` days ago are removed. A failed run
+   removes nothing.
 
 The bucket's retention is the bucket's own rule, below. The job never deletes anything in the
 bucket, and its key cannot.
@@ -546,8 +547,7 @@ by a missing setting is not an attempt and writes nothing.
 `CORE_BACKUP_STATUS_FILE=/status/backup.json`, and its front page ends with a line saying when the
 last backup succeeded. The line turns amber when the last success is more than 26 hours old, the
 last attempt failed, none has succeeded, or the file cannot be read; see "The backup line on the
-front page" in `Core/docs/core-architecture.md`. Nothing alerts on a missed backup yet; that waits
-for the notifications service.
+front page" in `Core/docs/core-architecture.md`. The job also tells the owner, below.
 
 **The backup role** is `platform_backup`, made by `postgres/backup-role.sh`: it logs in with
 `BACKUP_DB_PASSWORD`, has `BYPASSRLS`, and is a member of `pg_read_all_data`, with `CONNECT` on
@@ -557,6 +557,40 @@ bypasses it. It is the named bypass "Multi user, and how isolation is enforced" 
 `High-level/docs/platform-architecture.md` asks for, and it reads everything and writes nothing.
 The script runs when the volume is created and again in every release, after the init scripts,
 see "Releasing", so a database added later gets its `CONNECT`.
+
+### Telling the owner
+
+The job is a source of the notification service, `backup`, with its own key, see "How a feature
+sends a notification" in `notifications/README.md`. Its code is `backup/notify.sh`.
+
+- **Its group.** As the job starts, `schedule` or `now`, it says its one group, "Backups", "When a
+  backup failed or is missing", on by default, under "Platform". A service that is not up yet is
+  told again before the next attempt's notifications.
+- **A failed attempt** is sent at once to `everyone`, every account that has used notifications,
+  as the backup line is shown to every account: "Backup failed", "It stopped at upload. The next
+  one runs at 03:00.", with the step's fixed name, `dump`, `encrypt` or `upload`, never a command's
+  output. Its id is `failed-<attempt time>`.
+- **The warning that none was made.** Every attempt, whether it succeeded or failed, then puts
+  "No backup for 26 hours", "The last attempt began 2026-11-15 03:00 CET. Is Docker running on the
+  Mac mini?", in the slot `missing`, due 26 hours after it began, with the id
+  `missing-<attempt time>`. The next attempt replaces it, so it is only ever sent when no attempt
+  came: the schedule stopped, the container is gone, or Docker is not running. The service needs
+  to know nothing about backups, and the job needs no second process watching it. 26 hours are the
+  backup line's, so both say the same thing at the same time.
+
+Both lead to `/settings`, where the backup line is. Each is sent after the status file is written
+and never changes the attempt's result: `curl` with `--max-time 5`, at most two tries, and a failure
+is one line in the log, so a backup with the service down ends as one with it up, a few seconds
+later at most. The key reaches `curl` as a config file on a file descriptor, as the bucket's key
+does, and the JSON is written by `printf` from fixed texts, a step's name and times, so nothing
+needs escaping. `backup now`, which every release runs before it starts the new version, does the
+same; in the release that brought this, the service was not up yet, so that one was not told.
+
+What this does not catch is the whole Mac mini being off, since the service is silent too. The
+warning that was waiting is then sent as soon as the service is up again, if no backup has been
+tried by then. An alert from outside the machine, which would catch that, is not built.
+
+Nothing is said when a backup succeeds; the backup line says that.
 
 ### Settings
 
@@ -577,6 +611,13 @@ without a bucket: a dump that never left the machine is not a backup.
 | `BACKUP_AT`              | `03:00`            | the time of the nightly backup, `HH:MM`                        |
 | `TZ`                     | `Europe/Stockholm` | the zone `BACKUP_AT` is in                                     |
 | `BACKUP_KEEP_LOCAL_DAYS` | `7`                | days a dump stays in the local volume                          |
+
+Two more are set by the compose file rather than `.env`: `BACKUP_NOTIFICATIONS_KEY`, the backup
+job's key at the notification service, `NOTIFICATIONS_KEY_BACKUP` from `.env`, and
+`BACKUP_NOTIFICATIONS_URL`, the service's own address, `http://notifications:8086`, passed only
+with a key. Both empty means nothing is sent, and the log says so once as the job starts. One set
+without the other, a key that is not `ntf_` and 48 lowercase hex characters, or an address that is
+not an http or https origin stops the job naming it, as the others do. See "Telling the owner".
 
 A time the change to summer time skips, such as `02:30` on the night clocks go from 02:00 to
 03:00, runs at the same distance past the gap, `03:30`; a time the change back repeats runs once,
