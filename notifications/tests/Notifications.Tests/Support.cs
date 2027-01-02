@@ -151,6 +151,7 @@ internal sealed class Harness : IAsyncDisposable
     public const string IndexHtml = "<!doctype html><title>Notifications</title><div id=\"root\"></div>\n";
     public const string Asset = "console.log(\"notifications\");\n";
     public const string AssetName = "index-abc123.js";
+    public const string Worker = "self.addEventListener(\"push\", () => {});\n";
 
     /// <summary>Made up keys, one per source, of the form the settings take; no secret.</summary>
     public const string DevflowKey = "ntf_0000000000000000000000000000000000000000000d0f10";
@@ -202,6 +203,7 @@ internal sealed class Harness : IAsyncDisposable
         Directory.CreateDirectory(System.IO.Path.Combine(root, "assets"));
         File.WriteAllText(System.IO.Path.Combine(root, "index.html"), IndexHtml);
         File.WriteAllText(System.IO.Path.Combine(root, "assets", AssetName), Asset);
+        File.WriteAllText(System.IO.Path.Combine(root, "sw.js"), Worker);
         return root;
     }
 

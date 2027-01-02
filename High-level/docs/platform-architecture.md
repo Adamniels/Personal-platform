@@ -152,7 +152,10 @@ clothes of a decision. Nothing constrains the choice, so it belongs to the plann
 that feature.
 
 **Mobile** is deferred entirely. Swift or Expo, much later, and partly determined by whether the
-web frontends end up sharing enough to be worth reusing.
+web frontends end up sharing enough to be worth reusing. Until then the platform can be added to a phone's
+Home Screen as a web app, by its manifest, `design/manifest.webmanifest`, see "The design folder"
+in `infra/README.md`; on iOS and iPadOS that is also the only way a page can show notifications,
+see `notifications/README.md`.
 
 **What running several languages costs**, accepted knowingly: separate builds, separate tooling,
 no shared types, and contract drift caught at runtime. The mitigation is schema first contracts,
@@ -473,6 +476,9 @@ extend the same practice motive behind the core. C# won because `libs/dotnet/Pla
 `libs/dotnet/PlatformData` already hold token verification and isolation between users, security
 code whose flaws are silent, which Rust would need written again. Rust becomes the better choice
 once several small services would share such libraries.
+
+It reaches the owner's devices with Web Push, the browser's own notifications, which on an iPhone
+work in the platform added to the Home Screen, see "Mobile" above.
 
 ---
 

@@ -475,6 +475,7 @@ def test_the_pages_under_settings_have_a_path_back(
     for path, here, title in [
         ("/settings/agents", "Agent keys", "Agent keys"),
         ("/settings/password", "Change password", "Change your password"),
+        ("/notifications/settings", "Notification settings", "Notification settings"),
     ]:
         page.goto(path)
         drawn(page)

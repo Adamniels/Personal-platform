@@ -1,0 +1,86 @@
+/* Notification settings: a row of two cards, "Rows of cards" in section 2 of design/DESIGN.md,
+   that stack on phone, and the devices as inset list rows, section 4. */
+.cards {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-4);
+	align-items: flex-start;
+}
+
+.card {
+	flex: 1 1 300px;
+	min-width: 0;
+}
+
+.wide {
+	flex-grow: 2;
+}
+
+.card p {
+	margin: 0;
+}
+
+.card p + p {
+	margin-top: var(--space-2);
+}
+
+.quiet {
+	color: var(--text-2);
+}
+
+.error {
+	color: var(--danger);
+}
+
+.steps {
+	margin: var(--space-3) 0 0;
+	padding-left: 1.5em;
+	display: grid;
+	gap: var(--space-2);
+}
+
+.devices {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: var(--inset-gap);
+}
+
+.device {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	min-height: var(--row-h);
+	padding: 8px 12px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.words {
+	flex: 1 1 200px;
+	min-width: 0;
+	display: grid;
+	gap: 2px;
+}
+
+.name {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.here {
+	font-weight: 400;
+	color: var(--text-2);
+}
+
+.when {
+	font-family: var(--font-mono);
+	font-size: 13px;
+	color: var(--text-2);
+}
+
+.words [role="status"]:empty {
+	display: none;
+}

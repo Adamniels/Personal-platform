@@ -14,7 +14,12 @@ namespace Notifications.Pages;
 public static class PageEndpoints
 {
     /// <summary>The addresses of the application. Anything else under /notifications is 404.</summary>
-    public static readonly IReadOnlyList<string> Addresses = ["/notifications"];
+    public static readonly IReadOnlyList<string> Addresses = ["/notifications", "/notifications/settings"];
+
+    /// <summary>The service worker's address, sw.js in the build. Its scope is the folder it is
+    /// in, /notifications/, so it is served from there, see "The service worker" in
+    /// notifications/README.md.</summary>
+    public const string Worker = "/notifications/sw.js";
 
     /// <summary>
     /// Stops the service at start when <paramref name="webRoot"/> holds no build, rather than
@@ -29,6 +34,12 @@ public static class PageEndpoints
         if (!File.Exists(index))
         {
             throw new StartupException($"{index} is missing: build the page with npm ci and npm run build in notifications/web, see notifications/README.md");
+        }
+
+        var worker = Path.Combine(webRoot, "sw.js");
+        if (!File.Exists(worker))
+        {
+            throw new StartupException($"{worker} is missing: build the page with npm ci and npm run build in notifications/web, see notifications/README.md");
         }
 
         var assets = Path.Combine(webRoot, "assets");
@@ -46,6 +57,21 @@ public static class PageEndpoints
     public static IApplicationBuilder UseBuiltFiles(this IApplicationBuilder app, string webRoot)
     {
         ArgumentNullException.ThrowIfNull(webRoot);
+        // The service worker, with no token, as the built files: the browser fetches it again to
+        // look for a new version, without the page's session if that has ended. no-cache, so a
+        // new build is seen at once.
+        var worker = Path.Combine(webRoot, "sw.js");
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path == Worker && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)))
+            {
+                context.Response.Headers.CacheControl = "no-cache";
+                await Results.File(worker, "text/javascript; charset=utf-8").ExecuteAsync(context);
+                return;
+            }
+
+            await next(context);
+        });
         return app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new PhysicalFileProvider(Path.Combine(webRoot, "assets")),
