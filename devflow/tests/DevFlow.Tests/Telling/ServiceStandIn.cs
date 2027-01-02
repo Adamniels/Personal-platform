@@ -28,7 +28,8 @@ internal sealed class ServiceStandIn : HttpMessageHandler
         /// <summary>It takes the request and never answers, until the call gives up.</summary>
         Silent,
 
-        /// <summary>It keeps what was sent, and the answer is lost on the way back.</summary>
+        /// <summary>It keeps what was sent, and the answer to a notification is lost on the way
+        /// back; the groups are answered.</summary>
         AnswerLost,
 
         /// <summary>It answers 503.</summary>
@@ -89,7 +90,7 @@ internal sealed class ServiceStandIn : HttpMessageHandler
         }
 
         var status = Keep(request, body);
-        if (Behaves == Mode.AnswerLost)
+        if (Behaves == Mode.AnswerLost && request.Method == HttpMethod.Post)
         {
             throw new HttpRequestException(HttpRequestError.ResponseEnded, "The response ended prematurely");
         }
