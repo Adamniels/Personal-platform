@@ -187,4 +187,45 @@ public sealed class DeviceTests : IAsyncLifetime
         Assert.Equal(87, key.Length);
         Assert.StartsWith("B", key, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_removed_device_gets_nothing_more()
+    {
+        await Api.SayGroups(Harness.DevflowKey, "Dev flow", ("stopped", true));
+        using var computer = new Browser();
+        using var phone = new Browser("https://fcm.googleapis.com/fcm/send/dGVzdA:APA91b");
+        var removed = (await Api.TurnOn(computer)).Id;
+        var kept = (await Api.TurnOn(phone)).Id;
+        using var bobs = new Browser("https://web.push.apple.com/bobs");
+        var bobsDevice = await Api.BobsDevice(bobs);
+        await Api.Notify(Harness.DevflowKey, "before");
+        await Api.Tick();
+        Assert.Equal(2, Api.Pushed.Count);
+
+        var answer = await Api.Call("DELETE", $"{Devices}/{removed}");
+
+        Assert.Equal(StatusCodes.Status204NoContent, answer.Status);
+        Assert.Equal([kept], (await List()).Select(device => Guid.Parse((string)device!["id"]!)));
+        // Its deliveries go with it; the notification stays in the list.
+        Assert.Empty(await Api.AsAdmin<Guid>("SELECT notification_id FROM deliveries WHERE device_id = @removed", new { removed }));
+        Assert.Equal(["sent"], (await Api.Rows()).Select(row => row.State));
+
+        // What is sent after goes to the device kept alone.
+        await Api.Notify(Harness.DevflowKey, "after");
+        await Api.Tick();
+        Assert.Equal(
+            [phone.Endpoint],
+            Api.Pushed.Where(pushed => pushed.Message.Title == "Card after stopped").Select(pushed => pushed.Target.Endpoint));
+        Assert.Equal(StatusCodes.Status404NotFound, (await Api.Post($"{Devices}/{removed}/test")).Status);
+
+        // Removed once is gone: again, and another user's, are a 404, and his stays.
+        Assert.Equal(StatusCodes.Status404NotFound, (await Api.Call("DELETE", $"{Devices}/{removed}")).Status);
+        Assert.Equal(StatusCodes.Status404NotFound, (await Api.Call("DELETE", $"{Devices}/{bobsDevice}")).Status);
+        Assert.Equal([bobsDevice], await Api.AsAdmin<Guid>("SELECT id FROM devices WHERE user_id = @bob", new { bob = Api.Bob }));
+
+        // Turned on again from that browser, it is a new device.
+        var again = await Api.TurnOn(computer);
+        Assert.Equal(StatusCodes.Status201Created, again.Status);
+        Assert.NotEqual(removed, again.Id);
+    }
 }

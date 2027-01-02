@@ -70,6 +70,12 @@ public static class DeviceEndpoints
                 "The device, with when it was sent. 404 for a device the user does not have, 409 for one that is off, or that its push service says is gone, which turns it off, and 502 when the push service did not take it, which leaves it on.",
                 StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status502BadGateway);
 
+        devices.MapDelete("/{id:guid}", Remove)
+            .UserRoute("removeDevice", "Remove a device",
+                "Nothing more is sent to it, and what was on its way to it is dropped; the list keeps what it was sent. 204, or 404 for a device the user does not have, another user's and one removed already included. Turning notifications on again on that browser makes it a new device.",
+                StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status204NoContent);
+
         return routes;
     }
 
@@ -128,6 +134,14 @@ public static class DeviceEndpoints
             return (await Read(transaction, row.Id, cancellationToken), row.Inserted);
         }, cancellationToken);
         return inserted ? TypedResults.Created((string?)null, device) : TypedResults.Ok(device);
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> Remove(Guid id, HttpContext context, UserDb db, CancellationToken cancellationToken)
+    {
+        // Its deliveries go with it, by their reference, so none waiting is sent.
+        var removed = await db.InUserTransaction(context.UserId(), transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            "DELETE FROM devices WHERE id = @id", new { id }, transaction, cancellationToken: cancellationToken)), cancellationToken);
+        return removed == 0 ? Problems.NotFound("the device") : TypedResults.NoContent();
     }
 
     /// <summary>What a test notification says: that notifications reach the device, with a press
