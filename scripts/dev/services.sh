@@ -9,6 +9,7 @@
 #   bash scripts/dev/services.sh areas            "<dir> <area>" per service, for changed-areas.sh
 #   bash scripts/dev/services.sh databases        "<database> <owner role> <app role>" per database
 #   bash scripts/dev/services.sh password-vars    every password variable infra/.env must set
+#   bash scripts/dev/services.sh setting-vars     every other variable of infra/.env an entry reads
 #   bash scripts/dev/services.sh dotnet-services  one compact JSON object per C# service
 #   bash scripts/dev/services.sh origin           the dev stack's origin, https://platform.test[:port]
 #   bash scripts/dev/services.sh run <name> migrate|start
@@ -31,7 +32,11 @@
 # variable the entry's `public_origin` names, when it has one, to `origin`, unless the caller sets it. Each URL
 # is postgres://<role>:<password>@127.0.0.1:5432/<database>, the password read from infra/.env and
 # percent encoded, and is set for that one process only, in its environment and never on a command
-# line. Nothing here prints a password.
+# line. `start` also sets each variable the entry's `settings` names, an object of the name the
+# service reads to the variable of infra/.env that holds it, such as a key two services share under
+# names of their own, unless the caller sets it; one infra/.env leaves unset or empty stays unset,
+# for the service to default or refuse. `migrate` is given none of them. Nothing here prints a
+# password or a setting.
 #
 # Reads the manifest from the repository it sits in, so the branch's copy reads the branch's
 # manifest. Needs jq.
@@ -43,7 +48,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 manifest="$root/infra/services.json"
 
 die() { echo "services: $1" >&2; exit "${2:-1}"; }
-usage() { die "usage: services.sh names|ports|health|areas|databases|password-vars|dotnet-services|origin|run <name> migrate|start" 2; }
+usage() { die "usage: services.sh names|ports|health|areas|databases|password-vars|setting-vars|dotnet-services|origin|run <name> migrate|start" 2; }
 
 command -v jq > /dev/null 2>&1 || die "jq is not installed"
 
@@ -63,6 +68,12 @@ password() {
   line="$(grep "^$1=" "$root/infra/.env" | tail -n 1)"
   [ -n "${line#*=}" ] || die "$1 is not set in infra/.env"
   printf '%s' "${line#*=}"
+}
+
+# setting <variable>: its value in infra/.env, or nothing when it or the file is not there.
+setting() {
+  [ -f "$root/infra/.env" ] || return 0
+  grep "^$1=" "$root/infra/.env" | tail -n 1 | cut -d= -f2-
 }
 
 # url <role> <password variable> <database>: the connection string, the password percent encoded.
@@ -119,6 +130,7 @@ case "${1:-}" in
     ;;
   databases) query '.services[] | .database // empty | "\(.name) \(.owner) \(.app)"' ;;
   password-vars) query '.services[] | .database // empty | .owner_password, .app_password' ;;
+  setting-vars) query '[.services[] | .settings // {} | .[]] | unique[]' ;;
   run)
     [ "$#" -eq 3 ] || usage
     name="$2" step="$3"
@@ -159,6 +171,12 @@ case "${1:-}" in
         value="$(origin)" || exit 1
         export "$public_origin=$value"
       fi
+      # Each setting the entry names, from infra/.env under its own name there.
+      while IFS=$'\t' read -r reads holds; do
+        [ -n "$reads" ] && [ -z "${!reads:-}" ] || continue
+        value="$(setting "$holds")"
+        [ -n "$value" ] && export "$reads=$value"
+      done < <(printf '%s' "$entry" | jq -r '.settings // {} | to_entries[] | "\(.key)\t\(.value)"')
     fi
     unset value
     exec bash -c "$command"

@@ -83,7 +83,7 @@
       "area": "dotnet",
       "e2e": ["tests/test_devflow*.py"],
       "migrate": "dotnet run --project src/DevFlow -c Release --no-launch-profile -- migrate",
-      "start": "DEVFLOW_LISTEN_ADDR=\"$HOST:$PORT\" dotnet run --project src/DevFlow -c Release --no-launch-profile",
+      "start": "DEVFLOW_LISTEN_ADDR=\"$HOST:$PORT\" DEVFLOW_NOTIFICATIONS_URL=\"${DEVFLOW_NOTIFICATIONS_URL:-http://127.0.0.1:8086}\" dotnet run --project src/DevFlow -c Release --no-launch-profile",
       "public_origin": "DEVFLOW_PUBLIC_ORIGIN",
       "database": {
         "name": "devflow",
@@ -96,6 +96,9 @@
       },
       "ci": {
         "init_script": "infra/postgres/initdb/devflow.sh"
+      },
+      "settings": {
+        "DEVFLOW_NOTIFICATIONS_KEY": "NOTIFICATIONS_KEY_DEVFLOW"
       }
     },
     {
@@ -120,6 +123,13 @@
       "migrate": "dotnet run --project src/Notifications -c Release --no-launch-profile -- migrate",
       "start": "NOTIFICATIONS_LISTEN_ADDR=\"$HOST:$PORT\" dotnet run --project src/Notifications -c Release --no-launch-profile",
       "public_origin": "NOTIFICATIONS_PUBLIC_ORIGIN",
+      "settings": {
+        "NOTIFICATIONS_KEY_DEVFLOW": "NOTIFICATIONS_KEY_DEVFLOW",
+        "NOTIFICATIONS_KEY_BACKUP": "NOTIFICATIONS_KEY_BACKUP",
+        "NOTIFICATIONS_KEY_RELEASE": "NOTIFICATIONS_KEY_RELEASE",
+        "NOTIFICATIONS_PUSH": "NOTIFICATIONS_PUSH",
+        "NOTIFICATIONS_VAPID_KEY": "NOTIFICATIONS_VAPID_KEY"
+      },
       "database": {
         "name": "notifications",
         "owner": "notifications_owner",

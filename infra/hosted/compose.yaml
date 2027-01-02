@@ -209,6 +209,11 @@ services:
       # The app's private key, from the file the volume below mounts. In the .env this setting is
       # the file's path on the machine; Dev flow is given the path inside its container.
       DEVFLOW_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github-app.pem
+      # Where Dev flow sends what waits for the owner, and its key there, passed empty when unset.
+      # It does not wait for the notification service: a caller goes on when it is down. See
+      # "Sources" in notifications/README.md.
+      DEVFLOW_NOTIFICATIONS_URL: http://notifications:8086
+      DEVFLOW_NOTIFICATIONS_KEY: ${NOTIFICATIONS_KEY_DEVFLOW:-}
     volumes:
       # Read only, and never made: a path that names no file stops compose rather than mounting an
       # empty folder Docker would create in its place.
@@ -262,6 +267,15 @@ services:
       NOTIFICATIONS_CORE_URL: http://core:8080
       NOTIFICATIONS_PUBLIC_ORIGIN: ${PLATFORM_PUBLIC_ORIGIN:?set PLATFORM_PUBLIC_ORIGIN, see .env.example}
       NOTIFICATIONS_APP_DATABASE_URL: postgres://notifications_app:${NOTIFICATIONS_APP_PASSWORD:?set NOTIFICATIONS_APP_PASSWORD, see .env.example}@postgres:5432/notifications
+      # Each source's key. Dev flow and the backup job are given theirs under the names they know
+      # them by; the release program, on the machine, reads its own from .env.
+      NOTIFICATIONS_KEY_DEVFLOW: ${NOTIFICATIONS_KEY_DEVFLOW:?set NOTIFICATIONS_KEY_DEVFLOW, see .env.example}
+      NOTIFICATIONS_KEY_BACKUP: ${NOTIFICATIONS_KEY_BACKUP:?set NOTIFICATIONS_KEY_BACKUP, see .env.example}
+      NOTIFICATIONS_KEY_RELEASE: ${NOTIFICATIONS_KEY_RELEASE:?set NOTIFICATIONS_KEY_RELEASE, see .env.example}
+      # Real Web Push, here and only here and in a copy opened under Try it; everywhere else it is
+      # faked in memory. Set here rather than in .env, so the hosted copy never fakes it.
+      NOTIFICATIONS_PUSH: web
+      NOTIFICATIONS_VAPID_KEY: ${NOTIFICATIONS_VAPID_KEY:?set NOTIFICATIONS_VAPID_KEY, see .env.example}
 
   notifications-migrate:
     image: platform-hosted/notifications:${PLATFORM_RELEASE:-dev}
@@ -308,6 +322,10 @@ services:
       BACKUP_AT: ${BACKUP_AT:-}
       TZ: ${TZ:-}
       BACKUP_KEEP_LOCAL_DAYS: ${BACKUP_KEEP_LOCAL_DAYS:-}
+      # Where the job says a backup failed, and its key there, passed empty when unset; it does not
+      # wait for the notification service. See "Sources" in notifications/README.md.
+      BACKUP_NOTIFICATIONS_URL: http://notifications:8086
+      BACKUP_NOTIFICATIONS_KEY: ${NOTIFICATIONS_KEY_BACKUP:-}
     volumes:
       - backups:/backups
       # Read only by the core, for the backup line on the front page.

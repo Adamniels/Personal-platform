@@ -104,11 +104,11 @@ leftovers() {
 # --- Secrets for this run only. ------------------------------------------------------------------
 
 # Every variable .env.example lists is unset here, so none set by the caller overrides the env
-# file. Each password, and Dev flow's vault key, is made the way .env.example says, and Dev flow's
-# code host is the fake rather than the github .env.example names, with placeholders for its
-# GitHub App's settings and an empty file for its key, which the fake never reads; the signing
-# key is made by the core's own keygen once its image is built, and the backup's recipient by
-# age-keygen in the backup image.
+# file. Each password, Dev flow's vault key and the notification service's keys are made the way
+# .env.example says, and Dev flow's code host is the fake rather than the github .env.example
+# names, with placeholders for its GitHub App's settings and an empty file for its key, which the
+# fake never reads; the signing key is made by the core's own keygen once its image is built, and
+# the backup's recipient by age-keygen in the backup image.
 # The bucket is tests/s3_stub.py, which checks no signature, so its key is any random one.
 vars="$(sed -nE 's/^(# )?([A-Z_][A-Z0-9_]*)=.*/\2/p' "$here/.env.example")"
 for var in $vars; do unset "$var"; done
@@ -117,6 +117,11 @@ for var in $vars; do unset "$var"; done
     echo "$var=$(openssl rand -hex 24)"
   done
   echo "DEVFLOW_VAULT_KEY=k1:$(openssl rand -base64 32)"
+  # The notification service's sources' keys and its VAPID key, made as .env.example says.
+  for var in NOTIFICATIONS_KEY_DEVFLOW NOTIFICATIONS_KEY_BACKUP NOTIFICATIONS_KEY_RELEASE; do
+    echo "$var=ntf_$(openssl rand -hex 24)"
+  done
+  echo "NOTIFICATIONS_VAPID_KEY=$(openssl ecparam -name prime256v1 -genkey -noout -outform DER | base64 | tr -d '\n')"
   # The fake code host, as on the dev stack: a throwaway copy holds no real data, and the suite
   # stages its repositories in the fake.
   echo "DEVFLOW_CODE_HOST=fake"
