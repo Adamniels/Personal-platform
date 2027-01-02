@@ -63,6 +63,7 @@ features" in `High-level/docs/platform-architecture.md`.
 | `review/`           | Review, the C# feature of cards that come back, with its page in `review/web/` |
 | `devflow/`          | Dev flow, the C# feature for automating development on connected repositories, with its page in `devflow/web/` |
 | `agents/`           | The MCP service, in C#, which an agent reaches at `/mcp` with its agent key  |
+| `notifications/`    | The notification service, in C#, which tells the owner on his devices, with its page in `notifications/web/` |
 | `desk/docs/`        | Desk, the feature for working through the day, described but not yet built   |
 | `infra/`            | The Caddyfile, the compose file and the feature registry, and `hosted/`, the platform in containers |
 | `contracts/`        | Contract fixtures, the bytes services in two languages test against          |
@@ -214,6 +215,12 @@ features" in `High-level/docs/platform-architecture.md`.
   a key is exchanged and its token kept, how a tool declares its level and how the levels filter the
   tools, writing a tool, calling the services, its settings, how to run it and its tests, and the
   libraries it is built on
+
+**The notification service**
+
+- `notifications/README.md` — what the notification service serves and why it is C#, its sources
+  and their keys, how it pushes, fake or Web Push, its settings, its database, its page, and how
+  to run it and its tests
 
 **Libs**
 

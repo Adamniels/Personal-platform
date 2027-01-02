@@ -110,7 +110,7 @@ dotnet() { # dotnet <name> <expected names> <changed-areas.sh> <paths> [args...]
 }
 
 real="$here/changed-areas.sh"
-dotnet "the C# library sets the manifest's C# services" "review devflow agents" "$real" "libs/dotnet/PlatformAuth/x"
+dotnet "the C# library sets the manifest's C# services" "review devflow agents notifications" "$real" "libs/dotnet/PlatformAuth/x"
 line="$(printf 'docs/README.md' | bash "$real" | grep '^dotnet_services=')"
 if [ "$line" = "dotnet_services=[]" ]; then
   echo "ok   the empty list is written []"; pass=$((pass + 1))
@@ -259,14 +259,14 @@ areas() {
   case " $* " in *" hosted "*) out="${out}hosted=true" ;; *) out="${out}hosted=false" ;; esac
   printf '%s' "$out"
 }
-everything="$(areas core canary brain libs scripts web e2e hosted dotnet=review,devflow,agents)"
+everything="$(areas core canary brain libs scripts web e2e hosted dotnet=review,devflow,agents,notifications)"
 nothing="$(areas)"
 
 # docs run nothing
 bad=""
 for path in docs/README.md High-level/docs/how-we-build.md desk/docs/x.md Core/docs/core-architecture.md \
   Brain/docs/data-model.md canary/docs/x.md review/docs/x.md devflow/docs/devflow-architecture.md \
-  devflow/README.md review/README.md e2e/README.md contracts/README.md infra/README.md \
+  devflow/README.md review/README.md notifications/README.md e2e/README.md contracts/README.md infra/README.md \
   infra/hosted/README.md libs/dotnet/README.md demo/README.md; do
   got="$(summary "$path")"
   [ "$got" = "$nothing" ] || bad="$bad"$'\n'"     $path: $got"
@@ -297,12 +297,13 @@ reach "the protocol the service reads still sets e2e" "$(areas e2e dotnet=devflo
 reach "a folder named like the worker's is the service's" "$(areas e2e dotnet=devflow)" "devflow/src/DevFlow.WorkerX/x.cs"
 
 # a contract reaches who reads it
-reach "a contract reaches who reads it: token" "$(areas core canary brain libs e2e dotnet=review,devflow,agents)" "contracts/token/token.jwt"
-reach "a contract reaches who reads it: display" "$(areas core canary e2e dotnet=review,devflow,agents)" "contracts/display/x.json"
+reach "a contract reaches who reads it: token" "$(areas core canary brain libs e2e dotnet=review,devflow,agents,notifications)" "contracts/token/token.jwt"
+reach "a contract reaches who reads it: display" "$(areas core canary e2e dotnet=review,devflow,agents,notifications)" "contracts/display/x.json"
 reach "a contract reaches who reads it: brain" "$(areas brain web e2e dotnet=review)" "contracts/brain/openapi.json"
 reach "a contract reaches who reads it: review" "$(areas web e2e dotnet=review)" "contracts/review/openapi.json"
 reach "a contract reaches who reads it: devflow" "$(areas web e2e dotnet=devflow)" "contracts/devflow/openapi.json"
 reach "a contract reaches who reads it: github" "$(areas dotnet=devflow)" "contracts/github/pull.json"
+reach "a contract reaches who reads it: notifications" "$(areas web e2e dotnet=devflow,notifications)" "contracts/notifications/openapi.json"
 reach "a contract folder no rule names runs everything" "$everything" "contracts/newthing/x.json"
 bad=""
 for dir in "$here"/../../contracts/*/; do
@@ -323,7 +324,7 @@ reach "a workflow reaches its own area: brain.yml" "$(areas brain scripts)" ".gi
 reach "a workflow reaches its own area: libs.yml" "$(areas libs scripts)" ".github/workflows/libs.yml"
 reach "a workflow reaches its own area: web.yml" "$(areas web scripts)" ".github/workflows/web.yml"
 reach "a workflow reaches its own area: e2e.yml" "$(areas e2e scripts)" ".github/workflows/e2e.yml"
-reach "a workflow reaches its own area: dotnet.yml, every C# service" "$(areas scripts dotnet=review,devflow,agents)" ".github/workflows/dotnet.yml"
+reach "a workflow reaches its own area: dotnet.yml, every C# service" "$(areas scripts dotnet=review,devflow,agents,notifications)" ".github/workflows/dotnet.yml"
 reach "a workflow reaches its own area: hosted.yml" "$(areas scripts hosted)" ".github/workflows/hosted.yml"
 reach "a workflow reaches its own area: nightly.yml, scripts alone" "$(areas scripts)" ".github/workflows/nightly.yml"
 reach "a workflow reaches its own area: ci.yml, everything" "$everything" ".github/workflows/ci.yml"

@@ -41,7 +41,7 @@ problems() {
       ("entry \($i)" + (if ($s | type == "object") and ($s.name | str) then " (\($s.name))" else "" end)) as $at |
       if ($s | type) != "object" then "\($at): not an object"
       else
-        (($s | keys) - ["name", "dir", "port", "health", "language", "area", "migrate", "start", "public_origin", "database", "ci", "e2e"]
+        (($s | keys) - ["name", "dir", "port", "health", "language", "area", "migrate", "start", "public_origin", "database", "ci", "e2e", "settings"]
           | .[] | "\($at): unknown field \(.)"),
         (if ($s | has("language")) and ($s | has("area")) and (($s.language == "dotnet") != ($s.area == "dotnet"))
           then "\($at): a C# service, and only one, has area dotnet" else empty end),
@@ -69,6 +69,9 @@ problems() {
         (if ($s | has("e2e")) and (($s.e2e | type == "array") and ($s.e2e | length > 0)
               and ($s.e2e | all(str and test("^tests/[A-Za-z0-9_*.-]+\\.py$"))) | not)
           then "\($at): e2e is not a list of tests/<glob>.py" else empty end),
+        (if ($s | has("settings")) and (($s.settings | type == "object") and ($s.settings | length > 0)
+              and ($s.settings | to_entries | all((.key | var) and (.value | var))) | not)
+          then "\($at): settings is not an object of variable names" else empty end),
         (if ($s | has("public_origin")) and ($s.public_origin | var | not)
           then "\($at): public_origin is not a variable name" else empty end),
         (if ($s | has("database")) then
@@ -131,6 +134,12 @@ problems() {
     grep -q "^$var=" "$root/infra/.env.example" || echo "$var is not in infra/.env.example"
   done < <(jq -r '.services[] | .database? // empty | objects | .owner_password, .app_password | strings' "$manifest" 2>/dev/null)
 
+  # Every variable of infra/.env a setting reads is listed in .env.example, set or commented out.
+  while IFS= read -r var; do
+    [ -z "$var" ] && continue
+    grep -qE "^(# )?$var=" "$root/infra/.env.example" || echo "$var is not in infra/.env.example"
+  done < <(jq -r '[.services[] | .settings? // empty | objects | .[] | strings] | unique[]' "$manifest" 2>/dev/null)
+
   # The Caddyfile's routes: one "<path> <port>" line per path a matcher names, for each
   # `handle @matcher` holding a reverse_proxy, and "* <port>" for a bare `handle`.
   local routes
@@ -186,9 +195,9 @@ else
   bad "the manifest is sound and agrees with features.toml, the Caddyfile and .env.example" "$(printf '%s' "${got:-no infra/services.json}" | tr '\n' ';')"
 fi
 
-# The six services the platform runs today, in start order.
+# The seven services the platform runs today, in start order.
 names="$(jq -r '.services[].name' "$repo/infra/services.json" 2>/dev/null | tr '\n' ' ')"
-if [ "$names" = "core canary brain review devflow agents " ]; then ok "describes the core, canary, the brain, review, devflow and agents, in that order"; else bad "describes the core, canary, the brain, review, devflow and agents, in that order" "got: $names"; fi
+if [ "$names" = "core canary brain review devflow agents notifications " ]; then ok "describes the core, canary, the brain, review, devflow, agents and notifications, in that order"; else bad "describes the core, canary, the brain, review, devflow, agents and notifications, in that order" "got: $names"; fi
 
 # Broken copies. expect <name> <pattern> <jq filter on the manifest> [<file in infra/> <sed script>]
 # copies the repository's four files, its init scripts and the services' folders into a fresh
@@ -230,6 +239,9 @@ expect "a misspelt field" "unknown field heath" '.services[2].heath = "/x"'
 expect "an e2e field that is not a list" "e2e is not a list" '.services[3].e2e = "tests/test_review.py"'
 expect "an e2e glob outside tests/" "e2e is not a list" '.services[3].e2e = ["../Core/x.py"]'
 expect "a public_origin that is not a variable" "public_origin is not a variable" '.services[0].public_origin = "core origin"'
+expect "settings that are not an object" "settings is not an object" '.services[5].settings = ["NOTIFICATIONS_PUSH"]'
+expect "a setting that is not a variable" "settings is not an object" '.services[5].settings = {"NOTIFICATIONS_PUSH": "push mode"}'
+expect "a setting missing from .env.example" "NOWHERE_KEY is not in infra/.env.example" '.services[5].settings = {"NOTIFICATIONS_KEY_DEVFLOW": "NOWHERE_KEY"}'
 expect "a database without its owner's variable" "database misses owner_url" 'del(.services[0].database.owner_url)'
 expect "a database role that is not an identifier" "database owner is not" '.services[0].database.owner = "core owner; drop"'
 expect "a duplicate name" "name not unique" '.services[1].name = "core"'
