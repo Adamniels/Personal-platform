@@ -236,6 +236,12 @@ service. The key is `E2E_NOTIFICATIONS_KEY` when set, as `infra/hosted/check.sh`
 env file, and otherwise `NOTIFICATIONS_KEY_DEVFLOW` in `infra/.env`, which the dev stack, CI and Dev
 flow's check start the service with. See "The list" in `notifications/README.md`.
 
+A test of Notification settings says the groups of a source with `say_groups(page, source)`: Dev
+flow's, or with `backup` the platform's, `PLATFORM_GROUPS` in `conftest.py`, with the backup job's
+key, `E2E_NOTIFICATIONS_KEY_BACKUP` when set, as `infra/hosted/check.sh` sets it, and otherwise
+`NOTIFICATIONS_KEY_BACKUP` in `infra/.env`. See "What you are told about" in
+`notifications/README.md`.
+
 ## Against the hosted copy
 
 `bash infra/hosted/check.sh`, from the repository root, starts a throwaway hosted copy, runs one

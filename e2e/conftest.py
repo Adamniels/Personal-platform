@@ -565,21 +565,63 @@ def open_settings(page: Page, base_url: str) -> None:
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
 
 
-def notifications_key() -> str:
-    """Dev flow's key to the notification service, for a test that sends as
-    Dev flow does: E2E_NOTIFICATIONS_KEY when set, and otherwise
-    NOTIFICATIONS_KEY_DEVFLOW in infra/.env, which the dev stack, CI and Dev
+# The platform's own groups, as the backup job says them, for a test that
+# shows a second source's part on Notification settings. The groups table is
+# the same for every account, so every test says the same.
+PLATFORM_GROUPS = {
+    "name": "Platform",
+    "groups": [
+        {
+            "key": "backups",
+            "name": "Backups",
+            "description": "The nightly backup failed, or none was made.",
+            "on_by_default": True,
+        }
+    ],
+}
+
+
+def notifications_key(source: str = "devflow") -> str:
+    """A source's key to the notification service, for a test that sends as
+    the source does: for Dev flow E2E_NOTIFICATIONS_KEY, and for another
+    E2E_NOTIFICATIONS_KEY_<SOURCE>, when set, and otherwise
+    NOTIFICATIONS_KEY_<SOURCE> in infra/.env, which the dev stack, CI and Dev
     flow's check start the service with."""
-    configured = os.environ.get("E2E_NOTIFICATIONS_KEY", "")
+    name = source.upper()
+    configured = os.environ.get(
+        "E2E_NOTIFICATIONS_KEY"
+        if source == "devflow"
+        else f"E2E_NOTIFICATIONS_KEY_{name}",
+        "",
+    )
     if configured.strip():
         return configured.strip()
     env = REPOSITORY / "infra/.env"
     for line in env.read_text().splitlines() if env.exists() else []:
-        if line.startswith("NOTIFICATIONS_KEY_DEVFLOW="):
+        if line.startswith(f"NOTIFICATIONS_KEY_{name}="):
             return line.split("=", 1)[1].strip()
     raise AssertionError(
-        "no key for Dev flow's notifications: set E2E_NOTIFICATIONS_KEY, or "
-        "NOTIFICATIONS_KEY_DEVFLOW in infra/.env"
+        f"no key for {source}'s notifications: set "
+        f"{'E2E_NOTIFICATIONS_KEY' if source == 'devflow' else f'E2E_NOTIFICATIONS_KEY_{name}'}, "
+        f"or NOTIFICATIONS_KEY_{name} in infra/.env"
+    )
+
+
+def say_groups(page: Page, source: str = "devflow") -> None:
+    """Says a source's groups as it does when it starts: Dev flow's, the same
+    ones demo/seed says, or with `backup` the platform's, PLATFORM_GROUPS."""
+    groups = (
+        json.loads((REPOSITORY / "demo/data/notifications.json").read_text())["source"]
+        if source == "devflow"
+        else PLATFORM_GROUPS
+    )
+    said = page.request.put(
+        "/notifications/api/source/groups",
+        data=groups,
+        headers={"Authorization": f"Bearer {notifications_key(source)}"},
+    )
+    assert said.status == 204, (
+        f"saying the groups answered {said.status}: {said.text()}"
     )
 
 
@@ -590,14 +632,7 @@ def notify(
     flow's key, as Dev flow sends one, now, after saying Dev flow's groups,
     the same ones demo/seed says. The service's loop sends it at once; a test
     waits for it in the list."""
-    headers = {"Authorization": f"Bearer {notifications_key()}"}
-    groups = json.loads((REPOSITORY / "demo/data/notifications.json").read_text())
-    said = page.request.put(
-        "/notifications/api/source/groups", data=groups["source"], headers=headers
-    )
-    assert said.status == 204, (
-        f"saying the groups answered {said.status}: {said.text()}"
-    )
+    say_groups(page)
     sent = page.request.post(
         "/notifications/api/source/notifications",
         data={
@@ -608,6 +643,6 @@ def notify(
             "body": body,
             "path": path,
         },
-        headers=headers,
+        headers={"Authorization": f"Bearer {notifications_key()}"},
     )
     assert sent.status == 202, f"sending answered {sent.status}: {sent.text()}"

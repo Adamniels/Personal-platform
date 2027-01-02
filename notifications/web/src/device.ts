@@ -25,6 +25,8 @@ export type DeviceBrowser = {
 	permission(): NotificationPermission;
 	/** This browser's subscription for the platform, if it has one. */
 	subscription(): Promise<SubscriptionJson | null>;
+	/** Ends this browser's own subscription, if it has one, as removing this device does. */
+	unsubscribe(): Promise<void>;
 	/** Asks for the permission, which must follow a press, registers the service worker and
 	 * subscribes with the service's key; a subscription made with another key is made anew.
 	 * Null when the permission is not given. */
@@ -132,6 +134,11 @@ export function realBrowser(): DeviceBrowser {
 					applicationServerKey: key,
 				}),
 			);
+		},
+		async unsubscribe() {
+			if (!pushSupported) return;
+			const registration = await navigator.serviceWorker.getRegistration(SCOPE);
+			await (await registration?.pushManager.getSubscription())?.unsubscribe();
 		},
 	};
 }

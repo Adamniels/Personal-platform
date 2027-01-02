@@ -1,9 +1,10 @@
 // /notifications/settings, "Notification settings": turning on notifications on this device, and
-// the devices that receive them, each with "Send a test". See "The page" in
+// the devices that receive them, each with "Send a test" and "Remove", and what the owner is told
+// about, a switch per group. See "The page" and "What you are told about" in
 // notifications/README.md.
-import { Button, Card, PageHeader, Status } from "@platform/ui";
+import { Button, Card, Dialog, PageHeader, Status, Switch } from "@platform/ui";
 import { useCallback, useEffect, useState } from "react";
-import type { Device, NotificationsApi } from "./api";
+import type { ChosenGroup, Device, GroupPart, NotificationsApi } from "./api";
 import { type DeviceBrowser, type Readiness, readiness } from "./device";
 import styles from "./settings.module.css";
 
@@ -101,7 +102,15 @@ export function Settings({ api, browser, keep = localKeep }: SettingsProps) {
 					error={loadError}
 					thisId={thisDevice?.id ?? null}
 					onChanged={load}
+					onRemovedHere={async () => {
+						// This browser's own subscription ends with it, see "Remove" in
+						// notifications/README.md. Failing that, the service sends it nothing all
+						// the same, since the device is gone.
+						await browser.unsubscribe().catch(() => undefined);
+						setSubscribed(false);
+					}}
 				/>
+				<ToldAbout api={api} />
 			</div>
 		</main>
 	);
@@ -228,6 +237,7 @@ type YourDevicesProps = {
 	error: string | null;
 	thisId: string | null;
 	onChanged(): Promise<void>;
+	onRemovedHere(): Promise<void>;
 };
 
 function YourDevices({
@@ -236,6 +246,7 @@ function YourDevices({
 	error,
 	thisId,
 	onChanged,
+	onRemovedHere,
 }: YourDevicesProps) {
 	return (
 		<Card title="Your devices" className={`${styles.card} ${styles.wide}`}>
@@ -259,6 +270,10 @@ function YourDevices({
 							device={device}
 							here={device.id === thisId}
 							onChanged={onChanged}
+							onRemoved={async () => {
+								if (device.id === thisId) await onRemovedHere();
+								await onChanged();
+							}}
 						/>
 					))}
 				</ul>
@@ -272,9 +287,18 @@ type DeviceRowProps = {
 	device: Device;
 	here: boolean;
 	onChanged(): Promise<void>;
+	onRemoved(): Promise<void>;
 };
 
-function DeviceRow({ api, device, here, onChanged }: DeviceRowProps) {
+function DeviceRow({
+	api,
+	device,
+	here,
+	onChanged,
+	onRemoved,
+}: DeviceRowProps) {
+	const [removing, setRemoving] = useState(false);
+	const [removeError, setRemoveError] = useState<string | null>(null);
 	const [state, setState] = useState<
 		| { kind: "idle" }
 		| { kind: "sending" }
@@ -325,14 +349,163 @@ function DeviceRow({ api, device, here, onChanged }: DeviceRowProps) {
 					{state.kind === "failed" && `Not sent: ${state.why}`}
 				</span>
 			</div>
-			{!off && (
+			<div className={styles.actions}>
+				{!off && (
+					<Button
+						onClick={() => void send()}
+						disabled={state.kind === "sending"}
+						aria-label={`Send a test to ${device.name}`}
+					>
+						Send a test
+					</Button>
+				)}
 				<Button
-					onClick={() => void send()}
-					disabled={state.kind === "sending"}
-					aria-label={`Send a test to ${device.name}`}
+					kind="ghost"
+					onClick={() => {
+						setRemoveError(null);
+						setRemoving(true);
+					}}
+					aria-label={`Remove ${device.name}`}
 				>
-					Send a test
+					Remove
 				</Button>
+			</div>
+			<Dialog
+				open={removing}
+				title={`Remove ${device.name}?`}
+				confirmLabel="Remove"
+				busyLabel="Removing…"
+				kind="destructive"
+				onCancel={() => setRemoving(false)}
+				onConfirm={async () => {
+					try {
+						await api.removeDevice(device.id);
+					} catch (problem) {
+						setRemoveError(
+							problem instanceof Error ? problem.message : String(problem),
+						);
+						return;
+					}
+					setRemoving(false);
+					await onRemoved();
+				}}
+			>
+				<p>
+					Nothing more is sent to it.
+					{here
+						? " Notifications end on this device too."
+						: " To be told on it again, turn notifications on there."}
+				</p>
+				{removeError && (
+					<p role="alert" className={styles.error}>
+						Not removed: {removeError}
+					</p>
+				)}
+			</Dialog>
+		</li>
+	);
+}
+
+/** "What you are told about": one part per source's display name, in alphabetical order, and
+ * in each a switch per group, in the source's own order. A switch saves at once, for every
+ * device; one that could not be saved goes back and says so. */
+function ToldAbout({ api }: { api: NotificationsApi }) {
+	const [parts, setParts] = useState<GroupPart[] | null>(null);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		let live = true;
+		api
+			.groups()
+			.then((read) => live && setParts(read))
+			.catch(
+				(problem) =>
+					live &&
+					setError(
+						problem instanceof Error ? problem.message : String(problem),
+					),
+			);
+		return () => {
+			live = false;
+		};
+	}, [api]);
+
+	return (
+		<Card
+			title="What you are told about"
+			className={`${styles.card} ${styles.whole}`}
+		>
+			{error && (
+				<p role="alert" className={styles.error}>
+					What you are told about could not be read: {error}
+				</p>
+			)}
+			{parts === null && !error && (
+				<p className={styles.quiet}>Reading what you are told about…</p>
+			)}
+			{parts?.length === 0 && (
+				<p className={styles.quiet}>
+					Nothing tells you anything yet. A feature that sends notifications
+					shows here by itself.
+				</p>
+			)}
+			{parts?.map((part) => (
+				<section key={part.name} className={styles.part} aria-label={part.name}>
+					<h3 className={styles.partName}>{part.name}</h3>
+					<ul className={styles.groups}>
+						{part.groups.map((group) => (
+							<GroupRow
+								key={`${group.source}/${group.key}`}
+								api={api}
+								group={group}
+							/>
+						))}
+					</ul>
+				</section>
+			))}
+		</Card>
+	);
+}
+
+function GroupRow({
+	api,
+	group,
+}: {
+	api: NotificationsApi;
+	group: ChosenGroup;
+}) {
+	const [on, setOn] = useState(group.on);
+	const [saving, setSaving] = useState(false);
+	const [failed, setFailed] = useState<string | null>(null);
+
+	const choose = async (next: boolean) => {
+		setOn(next);
+		setSaving(true);
+		setFailed(null);
+		try {
+			setOn((await api.choose(group.source, group.key, next)).on);
+		} catch (problem) {
+			// Back to what the service keeps, and saying why.
+			setOn(!next);
+			setFailed(problem instanceof Error ? problem.message : String(problem));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<li className={styles.group}>
+			<Switch
+				label={group.name}
+				help={group.description}
+				checked={on}
+				disabled={saving}
+				onChange={(event) => void choose(event.currentTarget.checked)}
+			/>
+			{failed && (
+				<p role="alert" className={styles.error}>
+					{on ? "Not turned off" : "Not turned on"}: {failed}
+				</p>
 			)}
 		</li>
 	);

@@ -13,8 +13,9 @@ the owner turns notifications on on a device at `/notifications/settings` and se
 notification, see "Devices" and "Sending"; and a source says its groups, sends a notification, now
 or at a time, and replaces or takes back one not yet sent, which the loop sends to each device, see
 "How a feature sends a notification"; and the owner reads what he was told in the list at
-`/notifications`, see "The list". The choices of groups and the first real source come with the
-cards after this one. It is a service, not a feature: like the brain and the MCP service it is in
+`/notifications`, see "The list"; and he chooses which groups he is told about and removes a
+device he no longer uses, see "What you are told about" and "Devices". The first real source comes
+with the cards after this one. It is a service, not a feature: like the brain and the MCP service it is in
 `infra/services.json` and both Caddyfiles and not in `features.toml`, and its row in the menu comes
 with a later card.
 
@@ -40,6 +41,10 @@ once several small services would share such libraries.
 - `POST /notifications/api/devices/{id}/test`, the test notification: `200` with the device once a
   push service took it, `404` for a device the user does not have, another user's included, `409`
   for one that is off, or that its push service says is gone, and `502` when it was not taken.
+- `DELETE /notifications/api/devices/{id}`, removing a device, `204`, and `404` for one the user
+  does not have, see "Devices".
+- `GET /notifications/api/groups` and `PUT /notifications/api/groups/{source}/{key}`, the groups
+  the sources offer and the user's choice for one, see "What you are told about".
 - `PUT /notifications/api/source/groups`, `POST /notifications/api/source/notifications` and
   `DELETE /notifications/api/source/waiting/{slot}?to=…`, a source's three, with its key and never
   a token, see "Sources" and "How a feature sends a notification".
@@ -251,6 +256,38 @@ rule as the service worker's. A path so long that the address would pass 2000 ch
 out of it, and the page then goes on to the path the service answers. The test notification is not
 in the list, and opens `/notifications/settings` as before.
 
+## What you are told about
+
+The owner chooses which groups he is told about, on `/notifications/settings` under "What you are
+told about". The routes are users', `Choices/ChoiceEndpoints.cs` in `src/Notifications/`, each the
+user's own through the door:
+
+- `GET /notifications/api/groups`, `{"sources": [{"name": "Dev flow", "groups": [...]}, ...]}`:
+  every group a source offers, one part per source's display name, in alphabetical order, and in
+  each the groups in the source's own order, one source after another where two share a name, as
+  the backup job and the release program share "Platform". Each has its `source`, `key`, `name`,
+  `description` and `on`: his choice, or the source's default until he chooses.
+- `PUT /notifications/api/groups/{source}/{key}`, `{"on": false}`, his choice: `200` with the group
+  as now shown, `404` for a group no source offers, one it has left out included, and `422`
+  without `on`.
+
+A choice is a row in `group_choices`, his alone, for every device: there are no choices per
+device. Until he chooses, a group follows its source's default, as the source changes it; once he
+has chosen, a change of default no longer moves it, even when the default comes to be what he
+chose. A group the source leaves out is not shown, and his choice for it is kept, for when it is
+offered again. A source that says its groups later appears by itself, with no change here.
+
+What he chooses is judged when a notification is due, not when it was accepted, see "Sending":
+turning a group off takes nothing away from the list, and one waiting in it when it comes due is
+`off`, neither sent nor listed; turned on again, the next one is. There is no switch for a whole
+source, since each has few groups.
+
+**The page.** One part per display name, its name over it, and in it a switch per group, `Switch`
+from `@platform/ui`, its name the switch's label and its description under it. A switch saves at
+once; while it saves it cannot be pressed again, and one that could not be saved goes back to what
+the service keeps and says so under it, "Not turned off: …". With nothing on offer it says that a
+feature that sends notifications shows there by itself.
+
 ## How it pushes
 
 `NOTIFICATIONS_PUSH` says how a notification reaches a device: `fake`, the default, keeps it in
@@ -283,8 +320,14 @@ keeps its id, name and `added_at`, takes the keys the browser gives now, and cle
 same browser turned on by two accounts is a device of each, since the index is on `user_id` and
 `endpoint`. Its name, `DeviceName`, is made from the `User-Agent` of the request that turned it on,
 the browser and the system, such as "iPhone" or "Chrome on Mac", and cannot be changed yet; an
-iPad's Safari says it is a Mac, so it is named "Safari on Mac". Removing a device comes with a later
-card.
+iPad's Safari says it is a Mac, so it is named "Safari on Mac".
+
+**Removing a device**, `DELETE /notifications/api/devices/{id}`, is "Remove" on its row, which asks
+first in a dialog, "Remove iPhone?": the row goes, and with it its deliveries, by their reference,
+so nothing waiting for it is sent and nothing more is made for it; the list keeps what it was sent.
+`204`, and `404` for a device the user does not have, another user's and one removed already
+included. Removing the device the page is on also ends the browser's own subscription, so the page
+offers "Turn on notifications" again; turned on again, any device is a new one, with a new id.
 
 **The allowed hosts.** The service sends to whatever address a device holds, so an address is the
 one thing a caller could use to make it call something else: a service on the Mac mini, Postgres,
@@ -436,8 +479,9 @@ can be added to a Home Screen from here, see "The design folder" in `infra/READM
   change it, the Settings app on an iPhone and the site's settings elsewhere; and otherwise "Turn on
   notifications", which asks for the permission on the press, as iOS requires. Once on, it says so,
   the browser keeping the device's id to know which one it is. "Your devices" lists each with its
-  name, when something was last sent to it and "Send a test"; one that is off says "No longer
-  receives notifications. Turn it on again on that device."
+  name, when something was last sent to it, "Send a test" and "Remove"; one that is off says "No
+  longer receives notifications. Turn it on again on that device.", with "Remove" alone. Last, "What
+  you are told about", a switch per group, see "What you are told about".
 - `/notifications`, "Notifications", the list of what the platform told the owner, reached from a
   notification on a device until the bell, a later card, leads to it, and with its "Settings" to
   Notification settings, see "The list".

@@ -58,6 +58,9 @@ function fakeApi(
 		pushKey: unused,
 		turnOn: unused,
 		sendTest: unused,
+		removeDevice: unused,
+		groups: unused,
+		choose: unused,
 		markOne: unused,
 		list: vi.fn(async () => {
 			const page = pages[next] ?? { notifications: [], more: false };
