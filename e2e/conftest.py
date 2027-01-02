@@ -565,16 +565,18 @@ def open_settings(page: Page, base_url: str) -> None:
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
 
 
-# The platform's own groups, as the backup job says them, for a test that
-# shows a second source's part on Notification settings. The groups table is
-# the same for every account, so every test says the same.
+# The platform's own groups, exactly as the backup job says them, in
+# infra/hosted/backup/notify.sh, for a test that shows a second source's part
+# on Notification settings. The groups table is the same for every account,
+# and the hosted check's backup says them before the suite, so every test
+# says the same.
 PLATFORM_GROUPS = {
     "name": "Platform",
     "groups": [
         {
-            "key": "backups",
+            "key": "backup",
             "name": "Backups",
-            "description": "The nightly backup failed, or none was made.",
+            "description": "When a backup failed or is missing",
             "on_by_default": True,
         }
     ],
