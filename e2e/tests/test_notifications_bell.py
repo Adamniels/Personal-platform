@@ -257,7 +257,6 @@ def test_the_bell_on_the_phone(page: Page, invite_code: str, base_url: str):
 def test_the_menu_works_without_the_notification_service(
     page: Page, invite_code: str, base_url: str, viewport: str
 ):
-    register_and_log_in(page, invite_code, base_url)
     held: list[Route] = []
     failures = [
         ("failing", lambda route: route.fulfill(status=503)),
@@ -265,9 +264,14 @@ def test_the_menu_works_without_the_notification_service(
         ("not the shape", lambda route: route.fulfill(json={"unread": "3"})),
         ("slow", lambda route: held.append(route)),
     ]
+    # The service fails from the first page on. Routed only after logging in,
+    # the front page's real answer, still on its way, could land after the
+    # clearing below and be remembered, and the menu would then not ask.
+    current = [failures[0][1]]
+    page.route(UNREAD, lambda route: current[0](route))
+    register_and_log_in(page, invite_code, base_url)
     for case, handler in failures:
-        page.unroute(UNREAD)
-        page.route(UNREAD, handler)
+        current[0] = handler
         # Nothing remembered, so the menu asks.
         page.evaluate("sessionStorage.clear()")
         page.goto("/")
