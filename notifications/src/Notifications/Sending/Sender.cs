@@ -202,7 +202,7 @@ public sealed partial class Sender(UserDb db, IPushSender push, TimeProvider tim
             {
                 result = await push.Send(
                     new PushTarget(delivery.Endpoint, delivery.P256dh, delivery.Auth),
-                    new PushMessage(delivery.NotificationId, delivery.Title, delivery.Body, delivery.Path),
+                    new PushMessage(delivery.NotificationId, delivery.Title, delivery.Body, Listing.ListEndpoints.OpenAddress(delivery.NotificationId, delivery.Path)),
                     cancellationToken);
             }
             catch (Exception failed) when (failed is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

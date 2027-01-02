@@ -153,6 +153,69 @@
         },
         "type": "object"
       },
+      "ListPage": {
+        "properties": {
+          "more": {
+            "type": "boolean"
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/ListedNotification"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notifications",
+          "more"
+        ],
+        "type": "object"
+      },
+      "ListedNotification": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "path",
+          "source_name",
+          "group_name",
+          "sent_at",
+          "read_at"
+        ],
+        "type": "object"
+      },
       "NotificationInput": {
         "properties": {
           "body": {
@@ -263,6 +326,20 @@
         ],
         "type": "object"
       },
+      "ReadInput": {
+        "properties": {
+          "up_to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "up_to"
+        ],
+        "type": "object"
+      },
       "SubscriptionInput": {
         "properties": {
           "endpoint": {
@@ -306,6 +383,18 @@
         "required": [
           "p256dh",
           "auth"
+        ],
+        "type": "object"
+      },
+      "UnreadCount": {
+        "properties": {
+          "unread": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
         ],
         "type": "object"
       },
@@ -498,6 +587,144 @@
         ]
       }
     },
+    "/notifications/api/notifications": {
+      "get": {
+        "description": "What was sent to the user in the last 30 days, newest first, 50 at a time; with before, the id of the last one shown, those older than it. Reading it marks nothing. 422 for a before that is not in the list.",
+        "operationId": "listNotifications",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "The user's list of notifications",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/notifications/api/notifications/read": {
+      "post": {
+        "description": "Each one up to up_to, the id of the newest shown, and none that came after it. One read already keeps its time. 204; 404 for an up_to the user does not have, 422 without one.",
+        "operationId": "markNotificationsRead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Mark read what the list showed",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/notifications/api/notifications/{id}/read": {
+      "post": {
+        "description": "The notification, with its path to go on to. One read already keeps its time. 404 for one the user does not have, another user's and one still waiting included.",
+        "operationId": "markNotificationRead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedNotification"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Mark one notification read, as opening it does",
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/notifications/api/push-key": {
       "get": {
         "description": "The public VAPID key, base64url, which the Push API takes as its applicationServerKey.",
@@ -661,6 +888,31 @@
         "summary": "A source takes back the notification waiting in a slot",
         "tags": [
           "Sources"
+        ]
+      }
+    },
+    "/notifications/api/unread": {
+      "get": {
+        "description": "Those in the list not read yet. Asking makes the account a recipient, the one state a GET of this service changes.",
+        "operationId": "countUnread",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCount"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "How many of the user's notifications are new",
+        "tags": [
+          "Notifications"
         ]
       }
     },

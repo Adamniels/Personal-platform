@@ -24,6 +24,8 @@ public sealed class PageTests : IAsyncLifetime
     [InlineData("/notifications")]
     [InlineData("/notifications?from=bell")]
     [InlineData("/notifications/settings")]
+    [InlineData("/notifications/open/01900000-0000-7000-8000-000000000001")]
+    [InlineData("/notifications/open/not-one?path=%2Fdevflow")]
     public async Task ThePageAnswersTheAppWithAToken(string address)
     {
         var response = await Service.Get(address, Contract.Token);

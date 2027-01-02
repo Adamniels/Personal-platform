@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Notifications.Devices;
 using Notifications.Health;
+using Notifications.Listing;
 using Notifications.Pages;
 using Notifications.Push;
 using Notifications.Sending;
@@ -95,6 +96,7 @@ public static class NotificationsApp
         app.MapDevices();
         app.MapGroups();
         app.MapSourceNotifications();
+        app.MapList();
         app.MapPages(webRoot);
         if (settings.ExposeOpenApi)
         {
