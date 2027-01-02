@@ -144,7 +144,7 @@ def test_i_turn_on_notifications_and_send_a_test(
     # Settings leads there, from its card Account.
     page.goto("/settings")
     page.get_by_role("main").get_by_role("region", name="Account").get_by_role(
-        "link", name=re.compile("^Notifications")
+        "link", name=re.compile("^Notification settings")
     ).click()
     expect(page).to_have_url(f"{base_url}/notifications/settings")
     expect(
