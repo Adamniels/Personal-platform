@@ -136,6 +136,12 @@ from it, as plain files, and nothing else:
   applies a remembered theme before the page paints, and the page shell around the bar with the
   page container; see
   "Navigation" in `High-level/docs/platform-architecture.md`
+- `/design/manifest.webmanifest` and `/design/icons/*`, the web app manifest by which the platform
+  is added to a Home Screen, and its icons, the mark at 192 and 512 px and the 180 px
+  `apple-touch-icon.png` iOS takes; the core's `base.html` and the notification service's page link
+  both, see section 3 of `design/DESIGN.md`. The manifest is served as `application/manifest+json`,
+  a header the handle sets, since Caddy does not know the extension. On iOS and iPadOS a web app
+  on the Home Screen is the only place a page can ask for notifications
 - `/design/gallery/*`, the component gallery, from `design/ui/gallery/dist`, which
   `npm run build` in `design/ui` writes and git ignores; until it is built this answers `404`, and
   `/design/gallery` redirects to `/design/gallery/`. See `design/ui/README.md`
