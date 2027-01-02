@@ -3,6 +3,13 @@
 # Run: bash scripts/dev/check-lanes.test.sh
 set -uo pipefail
 
+# The lanes run only on a worker, which is Linux: they need bash 4's BASHPID and flock, which a
+# Mac's bash 3.2 has not, so there the test is skipped, having run nothing, and on Linux never.
+if [ "$(uname)" = Darwin ]; then
+  echo "check-lanes.test.sh skipped: the lanes run only on Linux, with bash 4 and flock, as a worker is"
+  exit 0
+fi
+
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 tmp="$(mktemp -d)"
@@ -19,6 +26,17 @@ check() { # name, condition result[, what came out]
     [ -z "${3:-}" ] || printf '%s\n' "$3" | sed 's/^/     /'
   fi
 }
+
+# --- On a Mac ----------------------------------------------------------------------------------
+# This file run again with a fake uname that says Darwin, and a folder of its own for temporary
+# files, which a run that started anything would use.
+mkdir -p "$tmp/mac/bin" "$tmp/mac/tmp"
+printf '#!/bin/sh\necho Darwin\n' > "$tmp/mac/bin/uname" && chmod +x "$tmp/mac/bin/uname"
+mac="$(PATH="$tmp/mac/bin:$PATH" TMPDIR="$tmp/mac/tmp" bash "$here/check-lanes.test.sh" 2>&1)"
+mac_rc=$?
+check "on a Mac the test says it is skipped and passes" \
+  $([ "$mac_rc" = 0 ] && [ "$(printf '%s\n' "$mac" | wc -l)" = 1 ] && printf '%s' "$mac" | grep -q 'skipped' \
+    && [ -z "$(ls -A "$tmp/mac/tmp")" ]; echo $?) "exit $mac_rc"$'\n'"$mac"
 
 # memory <bytes|max>: a fake cgroup whose limit is that, on a machine with 16 GiB.
 memory() {
@@ -267,6 +285,18 @@ swing() {
   done
 }
 swing_fail() { swing "$@"; return 4; }
+# swing_stat <whole:anon:shmem...>: as swing, with memory.stat's anon and shmem set beside the
+# whole, the rest of the whole the page cache.
+swing_stat() {
+  local v whole anon shmem
+  for v in "$@"; do
+    IFS=: read -r whole anon shmem <<< "$v"
+    printf 'anon %s\nfile %s\nkernel 0\nshmem %s\nshmem_thp 7\n' "$anon" "$((whole - anon))" "$shmem" \
+      > "$LANES_CGROUP/memory.stat.new" && mv "$LANES_CGROUP/memory.stat.new" "$LANES_CGROUP/memory.stat"
+    echo "$whole" > "$LANES_CGROUP/memory.current.new" && mv "$LANES_CGROUP/memory.current.new" "$LANES_CGROUP/memory.current"
+    sleep 1.5
+  done
+}
 EOF
 memory $((12 * GiB))
 fresh
@@ -301,6 +331,42 @@ check "cgroup v1's usage is sampled for the peak" \
 
 memory $((12 * GiB))
 fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+printf 'anon %s\nshmem 0\n' $((GiB / 4)) > "$tmp/cg/memory.stat"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing_stat $((8 * GiB)):$((3 * GiB)):$((GiB / 2)) $((GiB)):$((GiB / 2)):0; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "the_peak_leaves_out_the_page_cache" \
+  $(grep -q '^rc=0$' "$tmp/out" && grep -q '^ok one ([0-9]*s, peak 3.5 GiB, 8.0 with files)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+# The whole at its highest with little of it the processes', and the processes at theirs later.
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+printf 'anon %s\nshmem 0\n' $((GiB / 4)) > "$tmp/cg/memory.stat"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing_stat $((7 * GiB)):$((GiB)):0 $((4 * GiB)):$((2 * GiB)):$((GiB / 5)) $((GiB)):$((GiB / 2)):0; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\""
+check "each_of_the_two_keeps_its_own_highest" \
+  $(grep -q '^rc=0$' "$tmp/out" && grep -q '^ok one ([0-9]*s, peak 2.2 GiB, 7.0 with files)$' "$tmp/out" \
+    && grep -qx 'peak of the check: 2.2 GiB, 7.0 with files' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+rm -rf "$tmp/cg" && mkdir -p "$tmp/cg/memory"
+echo $((GiB / 2)) > "$tmp/cg/memory/memory.usage_in_bytes"
+printf 'rss 1\nshmem 1\ntotal_rss %s\ntotal_shmem 0\n' $((GiB / 4)) > "$tmp/cg/memory/memory.stat"
+echo "MemTotal:       16777216 kB" > "$tmp/cg/meminfo"
+fresh
+lanes "v1() { sleep 1.5; printf 'rss 1\nshmem 1\ntotal_rss %s\ntotal_cache %s\ntotal_shmem %s\n' $((GiB + GiB / 2)) $((4 * GiB)) $((GiB / 2)) > \"\$LANES_CGROUP/memory/memory.stat\"; echo $((6 * GiB)) > \"\$LANES_CGROUP/memory/memory.usage_in_bytes\"; sleep 1.5; }; lane_area 1 one v1; lanes_run; printf '%s' \"\$lanes_summary\""
+check "cgroup_v1_leaves_it_out_too" \
+  $([ "$rc" = 0 ] && grep -q '^ok one ([0-9]*s, peak 2.0 GiB, 6.0 with files)$' "$tmp/out"; echo $?) "$(cat "$tmp/out")"
+
+memory $((12 * GiB))
+fresh
+echo $((GiB / 2)) > "$tmp/cg/memory.current"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing $((3 * GiB + GiB / 2)) $((GiB)); lanes_run; printf '%s' \"\$lanes_summary\" > '$T/summary'"
+check "without_memory_stat_only_the_whole_is_said" \
+  $([ "$rc" = 0 ] && grep -qx 'ok one ([0-9]*s, peak 3.5 GiB)' "$T/summary" \
+    && [ "$(tail -n 1 "$T/summary")" = "peak of the check: 3.5 GiB" ] && ! grep -q 'with files' "$tmp/out" "$T/summary"; echo $?) \
+  "$(cat "$tmp/out" "$T/summary")"
+
+memory $((12 * GiB))
+fresh
 lanes ". '$tmp/areas.sh'; lane_area 1 one passes one; lane_area 2 bad fails bad; lanes_peak_start \"\$T/setup.peak\"; lanes_peak_stop \"\$T/setup.peak\"; echo \"setup=[\$(lanes_peak_note \"\$T/setup.peak\")]\"; lanes_run; echo \"rc=\$?\"; printf '%s' \"\$lanes_summary\" > '$T/summary'"
 check "no_cgroup_means_no_peak" \
   $(grep -q '^rc=1$' "$tmp/out" && grep -q '^setup=\[\]$' "$tmp/out" \
@@ -311,11 +377,12 @@ check "no_cgroup_means_no_peak" \
 memory $((12 * GiB))
 fresh
 echo $((GiB / 2)) > "$tmp/cg/memory.current"
-lanes ". '$tmp/areas.sh'; lane_area 1 one swing $((2 * GiB)); lane_area 2 two swing $((3 * GiB)) $((GiB)); lanes_peak_start \"\$T/setup.peak\"; swing $((4 * GiB + GiB / 2)) $((GiB)); lanes_peak_stop \"\$T/setup.peak\"; echo \"setup=[\$(lanes_peak_note \"\$T/setup.peak\")]\"; lanes_run; printf '%s' \"\$lanes_summary\" > '$T/summary'"
+printf 'anon %s\nshmem 0\n' $((GiB / 4)) > "$tmp/cg/memory.stat"
+lanes ". '$tmp/areas.sh'; lane_area 1 one swing_stat $((2 * GiB)):$((GiB)):0; lane_area 2 two swing_stat $((5 * GiB)):$((3 * GiB)):$((GiB / 2)) $((GiB)):$((GiB / 2)):0; lanes_peak_start \"\$T/setup.peak\"; swing_stat $((8 * GiB)):$((2 * GiB)):0 $((GiB)):$((GiB / 2)):0; lanes_peak_stop \"\$T/setup.peak\"; echo \"setup=[\$(lanes_peak_note \"\$T/setup.peak\")]\"; lanes_run; printf '%s' \"\$lanes_summary\" > '$T/summary'"
 check "the_check_says_its_whole_peak" \
-  $([ "$rc" = 0 ] && grep -q '^setup=\[, peak 4.5 GiB\]$' "$tmp/out" \
-    && grep -qx 'ok two ([0-9]*s, peak 3.0 GiB)' "$T/summary" \
-    && [ "$(tail -n 1 "$T/summary")" = "peak of the check: 4.5 GiB" ] && [ "$(grep -c '^peak of the check' "$T/summary")" = 1 ]; echo $?) \
+  $([ "$rc" = 0 ] && grep -q '^setup=\[, peak 2.0 GiB, 8.0 with files\]$' "$tmp/out" \
+    && grep -qx 'ok two ([0-9]*s, peak 3.5 GiB, 5.0 with files)' "$T/summary" \
+    && [ "$(tail -n 1 "$T/summary")" = "peak of the check: 3.5 GiB, 8.0 with files" ] && [ "$(grep -c '^peak of the check' "$T/summary")" = 1 ]; echo $?) \
   "$(cat "$tmp/out" "$T/summary")"
 
 memory $((12 * GiB))

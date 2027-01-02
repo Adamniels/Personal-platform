@@ -33,19 +33,22 @@
 # when the work is wrong, and in turn costs about 3 minutes, 923 s against 754 s below. A failed
 # core stops no lane. A line is printed as each area starts and ends, an area's output when it
 # passes, and the failed areas' output last, then a line per area, the setup first, as
-# "ok e2e (513s, peak 5.1 GiB)", and last "peak of the check: 6.3 GiB". The pictures in
-# e2e/screenshots/ are emptied once, before the lanes part.
+# "ok e2e (513s, peak <n> GiB, 5.1 with files)", and last "peak of the check: <n> GiB, 6.3 with
+# files". The pictures in e2e/screenshots/ are emptied once, before the lanes part.
 # When e2e runs its whole suite, the tests of Dev flow's start, .devflow/start.test.sh, run after
 # the lanes, alone, since they start the platform themselves on the ports e2e's holds.
 #
-# The peak. Each line's peak is the most memory the whole worker used while that step ran, the
-# setup or an area, sampled from its cgroup's memory.current once a second by
-# scripts/dev/check-lanes.sh, and the last line's the highest of them all, in GiB. It is the
-# worker's, not the step's alone: the agent, Postgres and what an earlier step left running count
-# too, and with LANES_AT_ONCE=1 it is both lanes together. A spike shorter than a second can be
-# missed. Without a cgroup file, on a laptop, the peaks are left out. It says where the memory goes
-# so the check can be brought back under a worker's limit; it changes nothing in how the check
-# runs.
+# The peak. Each line's peak is two numbers, the most memory the whole worker used while that step
+# ran, the setup or an area, sampled from its cgroup once a second by scripts/dev/check-lanes.sh,
+# and the last line's the highest of each of them all, in GiB. The first is what its processes
+# needed, anon and shmem in memory.stat, Postgres' shared buffers among them; the second, "with
+# files", is memory.current, which counts the page cache too, the files the kernel gives back when
+# something else needs the room, and shows whether the limit was reached. The memory per worker is
+# chosen from the first. It is the worker's, not the step's alone: the agent, Postgres and what an
+# earlier step left running count too, and with LANES_AT_ONCE=1 it is both lanes together. A spike
+# shorter than a second can be missed. Without memory.stat only the second is said, and without a
+# cgroup file, on a laptop, the peaks are left out. It says where the memory goes so the check can
+# be brought back under a worker's limit; it changes nothing in how the check runs.
 #
 # What it takes. A full check on 2026-12-14, on a worker with 6 GiB and 8 processors, took 754 s
 # with the lanes at once and 923 s in turn. The processors limit it: while Dev flow's C# tests and
