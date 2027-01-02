@@ -1,0 +1,78 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using Notifications.Health;
+using Notifications.Pages;
+using Notifications.Settings;
+
+using PlatformAuth;
+
+using PlatformData;
+
+namespace Notifications;
+
+/// <summary>
+/// The notification service as an ASP.NET Core app, built from its settings, so tests build one
+/// from settings of their own. See notifications/README.md.
+/// </summary>
+public static class NotificationsApp
+{
+    /// <param name="settings">Read once at startup, see <see cref="NotificationsSettings.Load"/>.</param>
+    /// <param name="database">The door, opened at startup with the service's name, see
+    /// <see cref="UserDb.Open"/>. The app holds it and its caller disposes it.</param>
+    /// <param name="webRoot">The page's build, web/dist from the service's folder when it runs.</param>
+    /// <param name="configure">Runs before the app is built: <c>Commands</c> sets where Kestrel
+    /// listens, and tests put the app on a test server, with a key cache and a clock of their
+    /// own, which <c>AddPlatformAuth</c> keeps.</param>
+    /// <exception cref="StartupException"><paramref name="webRoot"/> holds no build.</exception>
+    public static WebApplication Build(NotificationsSettings settings, UserDb database, string webRoot, Action<WebApplicationBuilder>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(database);
+        PageEndpoints.CheckBuild(webRoot);
+
+        // Named for this assembly rather than whichever one started the process, a test host
+        // included, so the app is the same app either way: the schema's tags come from it.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ApplicationName = typeof(NotificationsApp).Assembly.GetName().Name,
+        });
+        configure?.Invoke(builder);
+
+        // snake_case on the wire, as review's and the brain's JSON is. A number is a JSON number,
+        // never a string holding one, which the web defaults would accept, and the schema says so.
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+            options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+        });
+        // An unhandled error is an RFC 9457 problem document, application/problem+json.
+        builder.Services.AddProblemDetails();
+        builder.Services.AddPlatformAuth(options => options.CoreUrl = settings.CoreUrl);
+        // Registered as instances, so the container hands them out and never disposes them.
+        builder.Services.AddSingleton(database);
+        builder.Services.AddSingleton(settings.Sources);
+        if (settings.ExposeOpenApi)
+        {
+            builder.Services.AddNotificationsOpenApi();
+        }
+
+        var app = builder.Build();
+        app.UseExceptionHandler();
+        // In front of routing, so every route, one added later included, is covered.
+        app.UsePlatformOriginCheck(settings.PublicOrigin);
+        app.UseBuiltFiles(webRoot);
+        app.UseRouting();
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        app.MapHealth();
+        app.MapPages(webRoot);
+        if (settings.ExposeOpenApi)
+        {
+            app.MapOpenApi(NotificationsOpenApi.Path);
+        }
+
+        return app;
+    }
+}

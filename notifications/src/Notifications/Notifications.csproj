@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!--
+      dotnet run starts the service from notifications/, where infra/services.json starts it and
+      web/dist is, rather than from this project's folder, which the Web SDK would choose.
+    -->
+    <RunWorkingDirectory>$(MSBuildProjectDirectory)/../..</RunWorkingDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Generates the OpenAPI document contracts/notifications/openapi.json holds, see notifications/README.md. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      notifications/migrations/*.sql, embedded so `migrate` reads them from the assembly wherever
+      it runs, each under migrations/<file name>. See "Migrating" in notifications/README.md.
+    -->
+    <EmbeddedResource Include="../../migrations/*.sql" LogicalName="migrations/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../libs/dotnet/PlatformAuth/src/PlatformAuth/PlatformAuth.csproj" />
+    <!--
+      The door and the migrator, and through it the database packages, Npgsql and Dapper, at the
+      library's versions. See "The database" in notifications/README.md.
+    -->
+    <ProjectReference Include="../../../libs/dotnet/PlatformData/src/PlatformData/PlatformData.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Notifications.Tests" />
+  </ItemGroup>
+</Project>

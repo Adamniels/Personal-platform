@@ -1,0 +1,1 @@
+[assembly: AssemblyFixture(typeof(Notifications.Tests.Templates))]

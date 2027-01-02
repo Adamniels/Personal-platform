@@ -1,0 +1,78 @@
+using Microsoft.Extensions.FileProviders;
+
+using PlatformAuth;
+
+using PlatformData;
+
+namespace Notifications.Pages;
+
+/// <summary>
+/// The notification service's page: one application, web/, built into web/dist. Its index.html
+/// answers the page's address, and its built files are served under /notifications/assets/. See
+/// "What it serves" in notifications/README.md.
+/// </summary>
+public static class PageEndpoints
+{
+    /// <summary>The addresses of the application. Anything else under /notifications is 404.</summary>
+    public static readonly IReadOnlyList<string> Addresses = ["/notifications"];
+
+    /// <summary>
+    /// Stops the service at start when <paramref name="webRoot"/> holds no build, rather than
+    /// serving a page that is not there. CI and the runner build every frontend before starting
+    /// services.
+    /// </summary>
+    /// <exception cref="StartupException">index.html or assets/ is missing, named in full.</exception>
+    public static void CheckBuild(string webRoot)
+    {
+        ArgumentNullException.ThrowIfNull(webRoot);
+        var index = Path.Combine(webRoot, "index.html");
+        if (!File.Exists(index))
+        {
+            throw new StartupException($"{index} is missing: build the page with npm ci and npm run build in notifications/web, see notifications/README.md");
+        }
+
+        var assets = Path.Combine(webRoot, "assets");
+        if (!Directory.Exists(assets))
+        {
+            throw new StartupException($"{assets} is missing: build the page with npm ci and npm run build in notifications/web, see notifications/README.md");
+        }
+    }
+
+    /// <summary>
+    /// The built files, /notifications/assets/*, with no token, as review serves its own: they are
+    /// the same for everyone and hold no data. Runs before routing, so a file that is not there
+    /// falls through to a 404.
+    /// </summary>
+    public static IApplicationBuilder UseBuiltFiles(this IApplicationBuilder app, string webRoot)
+    {
+        ArgumentNullException.ThrowIfNull(webRoot);
+        return app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(Path.Combine(webRoot, "assets")),
+            RequestPath = "/notifications/assets",
+        });
+    }
+
+    /// <summary>index.html for each address in <see cref="Addresses"/>, with any query, behind
+    /// the <see cref="PlatformAuthPolicies.Page"/> policy, which answers an agent token as no
+    /// token.</summary>
+    public static IEndpointRouteBuilder MapPages(this IEndpointRouteBuilder routes, string webRoot)
+    {
+        ArgumentNullException.ThrowIfNull(routes);
+        ArgumentNullException.ThrowIfNull(webRoot);
+        var index = Path.Combine(webRoot, "index.html");
+        foreach (var address in Addresses)
+        {
+            routes.MapGet(address, (HttpContext context) =>
+                {
+                    // Revalidated on every load, so a new build is seen at once.
+                    context.Response.Headers.CacheControl = "no-cache";
+                    return TypedResults.PhysicalFile(index, "text/html; charset=utf-8");
+                })
+                .RequireAuthorization(PlatformAuthPolicies.Page)
+                .ExcludeFromDescription();
+        }
+
+        return routes;
+    }
+}
