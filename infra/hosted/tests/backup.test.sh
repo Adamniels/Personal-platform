@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The backup job's acceptance tests, against a running throwaway copy: dumping, encrypting,
-# uploading to the stand in bucket, the status file, local retention, restoring, the schedule and
-# the backup role. See "Backups" in infra/hosted/README.md.
+# uploading to the stand in bucket, the status file, local retention, restoring, the schedule, the
+# backup role, and the notifications it sends. See "Backups" in infra/hosted/README.md.
 #
-# check.sh runs it once its project is up, with the backup service and s3stub running:
+# check.sh runs it once its project is up, with the backup service, the notification service and
+# s3stub running:
 #   HOSTED_PROJECT=<project> HOSTED_ENV_FILE=<its env file> bash infra/hosted/tests/backup.test.sh
 # It refuses platform-hosted, the real copy, before running any docker command: it creates and
 # drops databases and runs restores.
@@ -11,6 +12,8 @@
 # It makes its own age key pair inside a container, keeps the private key in its temporary folder
 # for the run, and removes it at exit. It creates the database probe and its roles, with a table
 # under forced row level security, and restores each database it backs up under <name>_restored.
+# It adds a recipient of its own to the notification service's database, so what the job sends to
+# everyone is read back as that recipient's rows.
 #
 # Each case prints `ok <name>` or `FAIL <name>`, and the script exits non zero if any failed.
 # Written for bash 3.2, the one macOS ships.
@@ -71,6 +74,65 @@ files() { in_backup 'cd /backups && ls -1 -- *.dump.age 2>/dev/null | sort'; }
 new_files() { comm -13 <(printf '%s\n' "$1" | grep .) <(printf '%s\n' "$2" | grep .); }
 
 status() { in_backup 'cat /status/backup.json'; }
+
+# The recipient this script adds, so a notification to everyone has a row it can read.
+listener=0000b4c0-0000-4000-8000-000000000827
+
+# told: the backup job's notifications to the listener, one per line, oldest first, as
+# source_id|state|slot|send_at in UTC|group|title|body|path.
+told() {
+  sql notifications << SQL
+SELECT source_id, state, coalesce(slot, ''),
+  to_char(send_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), group_key, title, body, path
+FROM notifications WHERE user_id = '$listener' AND source = 'backup'
+ORDER BY accepted_at, source_id
+SQL
+}
+
+# plus_26_hours <RFC 3339 time>: the same instant 26 hours later, as the job writes send_at.
+plus_26_hours() {
+  echo "SELECT to_char(('$1'::timestamptz + interval '26 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')" |
+    sql postgres
+}
+
+# local_time <RFC 3339 time>: that instant in the job's zone, as the warning's text says it, without
+# the zone's abbreviation, which Postgres does not give for a named zone.
+local_time() {
+  echo "SELECT to_char('$1'::timestamptz AT TIME ZONE '$zone', 'YYYY-MM-DD HH24:MI')" | sql postgres
+}
+
+# warning_problems <attempt time> <the earlier attempt's time>: what is wrong with the warning
+# after that attempt: the one waiting in the slot `missing` is the attempt's, due 26 hours after it
+# began, with its fixed texts, and the earlier attempt's was replaced. Empty when it is right.
+warning_problems() {
+  local rows waiting line due
+  rows="$(told 2>&1)"
+  waiting="$(printf '%s\n' "$rows" | awk -F'|' '$2 == "waiting" && $3 == "missing"')"
+  due="$(plus_26_hours "$1")"
+  line="missing-$1|waiting|missing|$due|backup|No backup for 26 hours|The last attempt began $(local_time "$1") "
+  if [ "$(printf '%s\n' "$waiting" | grep -c .)" != 1 ]; then
+    echo "not one warning waits in the slot missing: $(printf '%s\n' "$waiting" | tr '\n' ';')"
+  else
+    case "$waiting" in
+      "$line"*" Is Docker running on the Mac mini?|/settings") ;;
+      *) echo "the warning waiting is '$waiting', expected one beginning '$line', due 26 hours after $1" ;;
+    esac
+  fi
+  printf '%s\n' "$rows" | grep -q "^missing-$2|replaced|missing|" ||
+    echo "the warning after $2 was not replaced: $(printf '%s\n' "$rows" | grep "^missing-$2|")"
+}
+
+# notifications_up: waits until the notification service answers its health path, at most 60
+# seconds.
+notifications_up() {
+  local i
+  for i in $(seq 1 30); do
+    [ "$(in_backup 'curl -s -o /dev/null -w %{http_code} http://notifications:8086/notifications/api/health' 2>&1)" = 200 ] &&
+      return 0
+    sleep 2
+  done
+  return 1
+}
 
 # databases: what a backup must hold, asked of Postgres the way the job asks it.
 databases() {
@@ -174,6 +236,22 @@ if ! compose exec -T postgres bash /docker-entrypoint-initdb.d/zz-backup-role.sh
   exit 1
 fi
 
+# The listener, as the service records an account that has used notifications, so each
+# notification to everyone from here on has a row of its own. Run again, it is there already.
+if ! echo "INSERT INTO recipients (user_id, first_seen_at) VALUES ('$listener', now()) ON CONFLICT DO NOTHING" |
+  sql notifications > "$tmp/listener.log" 2>&1; then
+  echo "backup.test.sh: could not add the listener to the notification service's recipients:" >&2
+  cat "$tmp/listener.log" >&2
+  exit 1
+fi
+notifications_key="$(setting NOTIFICATIONS_KEY_BACKUP)"
+# The zone and the time the job runs with: as compose passes them, one exported here over the env
+# file, and otherwise the job's defaults.
+zone="${TZ:-$(setting TZ)}"
+zone="${zone:-Europe/Stockholm}"
+backup_at="${BACKUP_AT:-$(setting BACKUP_AT)}"
+backup_at="${backup_at:-03:00}"
+
 # --- the_backup_role_can_read_and_cannot_write ----------------------------------------------------
 
 got="$(echo 'SELECT count(*) FROM scoped' | as_role platform_backup "$db_password" probe 2>&1)"
@@ -191,6 +269,7 @@ fi
 # --- a_missing_setting_stops_the_job_naming_it ----------------------------------------------------
 
 before="$(files)"
+told_before="$(told 2>&1 | cut -d"|" -f1)"
 problems=""
 for var in BACKUP_DB_PASSWORD BACKUP_AGE_RECIPIENT BACKUP_S3_ENDPOINT BACKUP_S3_REGION \
   BACKUP_S3_BUCKET BACKUP_S3_KEY_ID BACKUP_S3_KEY; do
@@ -200,9 +279,12 @@ for var in BACKUP_DB_PASSWORD BACKUP_AGE_RECIPIENT BACKUP_S3_ENDPOINT BACKUP_S3_
     problems="$problems $var unset: exit $code, $(printf '%s' "$out" | tail -n 1);"
   fi
 done
-# Malformed: a recipient that is not one, and the three settings with a format.
+# Malformed: a recipient that is not one, and the settings with a format; and the notification
+# service's address or key without the other, which stops the job as a malformed one does.
 for pair in "BACKUP_AGE_RECIPIENT=AGE-SECRET-KEY-1QQQQ" "BACKUP_AT=25:00" \
-  "BACKUP_KEEP_LOCAL_DAYS=seven" "TZ=Europe/Nowhere"; do
+  "BACKUP_KEEP_LOCAL_DAYS=seven" "TZ=Europe/Nowhere" \
+  "BACKUP_NOTIFICATIONS_KEY=" "BACKUP_NOTIFICATIONS_URL=" \
+  "BACKUP_NOTIFICATIONS_KEY=ntf_0123" "BACKUP_NOTIFICATIONS_URL=notifications:8086"; do
   var="${pair%%=*}"
   out="$(compose run --rm -T --no-deps -e "$pair" backup now 2>&1)"
   code=$?
@@ -211,6 +293,7 @@ for pair in "BACKUP_AGE_RECIPIENT=AGE-SECRET-KEY-1QQQQ" "BACKUP_AT=25:00" \
   fi
 done
 after="$(files)"
+[ "$(told 2>&1 | cut -d"|" -f1)" = "$told_before" ] || problems="$problems a run stopped by its settings sent a notification;"
 if [ -z "$problems" ] && [ "$before" = "$after" ]; then
   ok a_missing_setting_stops_the_job_naming_it
 else
@@ -219,16 +302,22 @@ fi
 
 # --- The first backup, so the second replaces a status file that exists. -------------------------
 
+# With the notification service up, timed, so the second can be compared with it.
+first_began=$(date +%s)
 first_out="$(backup_now 2>&1)"
 first_code=$?
+first_seconds=$(($(date +%s) - first_began))
 first_inode="$(in_backup 'stat -c %i /status/backup.json' 2>&1)"
+status > "$tmp/first.json" 2>&1
 
 # --- The second backup, through shims recording the arguments of each program it runs. ----------
 
 # Dev flow reads every project on its own, once a minute, so its tables would move on between this
 # dump and the comparison with its restored copy below. It is stopped until the comparison is done,
-# so nothing writes in between; the acceptance suite before has already run with it.
-compose stop devflow > "$tmp/devflow-stop.log" 2>&1
+# so nothing writes in between; the acceptance suite before has already run with it. The
+# notification service is stopped with it, since the job tells it of each attempt after its dump and
+# its loop moves what it holds on; so the second backup is also the one made without it.
+compose stop devflow notifications > "$tmp/devflow-stop.log" 2>&1
 
 mkdir -p "$tmp/shim"
 for program in curl pg_dump psql age; do
@@ -241,6 +330,7 @@ EOF
   chmod 755 "$tmp/shim/$program"
 done
 before="$(files)"
+second_began=$(date +%s)
 compose run --rm -T --no-deps -e "BACKUP_AGE_RECIPIENT=$recipient" \
   -v "$tmp/shim:/shim:ro" --entrypoint bash backup -c '
     PATH="/shim:$PATH" /usr/local/lib/backup/main.sh now > /tmp/out.log 2>&1
@@ -249,6 +339,7 @@ compose run --rm -T --no-deps -e "BACKUP_AGE_RECIPIENT=$recipient" \
     cat /tmp/argv.log > /backups/.test-argv.log 2> /dev/null
     exit $code' > /dev/null 2>&1
 second_code=$?
+second_seconds=$(($(date +%s) - second_began))
 in_backup 'cat /backups/.test-out.log; rm -f /backups/.test-out.log' > "$tmp/second.out" 2>&1
 in_backup 'cat /backups/.test-argv.log; rm -f /backups/.test-argv.log' > "$tmp/argv.log" 2>&1
 after="$(files)"
@@ -361,6 +452,57 @@ else
   bad no_secret_is_printed_or_passed_on_a_command_line "$problems"
 fi
 
+# --- a_backup_succeeds_with_the_notification_service_stopped --------------------------------------
+
+# The second backup, made with the service stopped, against the first, made with it up: the same
+# exit code, the same status file but for its times, and at most 15 seconds longer. Each request
+# that finds no service is one line in the log.
+problems=""
+[ "$first_code" -eq 0 ] || problems="$problems with the service up it exited $first_code;"
+[ "$second_code" = "$first_code" ] || problems="$problems with it stopped it exited $second_code, with it up $first_code;"
+shape='{ok: .last_attempt_ok, error: .last_error, success_is_attempt: (.last_success_at == .last_attempt_at)}'
+up_shape="$(jq -c "$shape" "$tmp/first.json" 2>&1)"
+down_shape="$(jq -c "$shape" "$tmp/status.json" 2>&1)"
+[ "$up_shape" = '{"ok":true,"error":null,"success_is_attempt":true}' ] ||
+  problems="$problems with the service up the status is $up_shape;"
+[ "$down_shape" = "$up_shape" ] || problems="$problems with it stopped the status is $down_shape, with it up $up_shape;"
+[ "$second_seconds" -le $((first_seconds + 15)) ] ||
+  problems="$problems it took $second_seconds seconds with the service stopped and $first_seconds with it up;"
+not_taken="$(grep -c '^backup: the notification service did not take ' "$tmp/second.out")"
+[ "$not_taken" -ge 1 ] || problems="$problems the log does not say the service did not take it: $(tail -n 3 "$tmp/second.out" | tr '\n' ' ');"
+if [ -z "$problems" ]; then
+  ok a_backup_succeeds_with_the_notification_service_stopped
+else
+  bad a_backup_succeeds_with_the_notification_service_stopped "$problems"
+fi
+
+# --- the_key_is_in_no_argument_list_and_no_log ----------------------------------------------------
+
+# Each curl the job ran to the service, recorded by the shim, read its key from a file descriptor;
+# the key is in no argument list, in neither backup's output, in the status file, and in neither
+# the service's log nor the scheduled job's.
+problems=""
+if [ -z "$notifications_key" ]; then
+  problems="NOTIFICATIONS_KEY_BACKUP is empty in the env file;"
+else
+  told_lines="$(grep '^curl ' "$tmp/argv.log" | grep -F -- '/notifications/api/source/')"
+  [ "$(printf '%s\n' "$told_lines" | grep -c .)" -ge 2 ] ||
+    problems="$problems the job made $(printf '%s\n' "$told_lines" | grep -c .) requests to the service, not its groups and the warning;"
+  [ "$(printf '%s\n' "$told_lines" | grep -c .)" = "$(printf '%s\n' "$told_lines" | grep -cE -- '--config /dev/fd/[0-9]+')" ] ||
+    problems="$problems a request to the service did not read its key from a file descriptor;"
+  grep -qF -- "$notifications_key" "$tmp/argv.log" && problems="$problems an argument list holds the key;"
+  grep -qF -- "$notifications_key" "$tmp/second.out" && problems="$problems the second backup's output holds the key;"
+  printf '%s' "$first_out" | grep -qF -- "$notifications_key" && problems="$problems the first backup's output holds the key;"
+  grep -qF -- "$notifications_key" "$tmp/status.json" && problems="$problems the status file holds the key;"
+  compose logs --no-color notifications backup > "$tmp/service-logs.log" 2>&1
+  grep -qF -- "$notifications_key" "$tmp/service-logs.log" && problems="$problems a service's log holds the key;"
+fi
+if [ -z "$problems" ]; then
+  ok the_key_is_in_no_argument_list_and_no_log
+else
+  bad the_key_is_in_no_argument_list_and_no_log "$problems"
+fi
+
 # --- Restoring each database the second backup holds under <name>_restored. ----------------------
 
 restore() {
@@ -384,7 +526,27 @@ for file in $run_files; do
   fi
 done
 restored_problems="$problems"
-compose start devflow > "$tmp/devflow-start.log" 2>&1
+compose start devflow notifications > "$tmp/devflow-start.log" 2>&1
+
+# --- each_backup_moves_the_warning_that_none_was_made ---------------------------------------------
+
+# A third backup, with the service up again: after the first and this one, both of which told it,
+# the warning that none was made waits in the slot `missing`, due 26 hours after this one began,
+# and the first's was replaced. The second's never reached the service.
+first_at="$(jq -r .last_attempt_at "$tmp/first.json" 2> /dev/null)"
+problems=""
+notifications_up || problems="$problems the notification service did not answer again within 60 seconds;"
+third_out="$(backup_now 2>&1)"
+third_code=$?
+third_at="$(status 2> /dev/null | jq -r .last_attempt_at 2> /dev/null)"
+[ "$third_code" -eq 0 ] || problems="$problems the third backup exited $third_code: $(printf '%s' "$third_out" | tail -n 2 | tr '\n' ' ');"
+[ -n "$third_at" ] && [ "$third_at" != "$first_at" ] || problems="$problems the third backup wrote no new attempt time;"
+problems="$problems$(warning_problems "$third_at" "$first_at")"
+if [ -z "$problems" ]; then
+  ok each_backup_moves_the_warning_that_none_was_made
+else
+  bad each_backup_moves_the_warning_that_none_was_made "$problems"
+fi
 
 # --- a_table_under_forced_row_level_security_is_in_the_dump --------------------------------------
 
@@ -443,7 +605,8 @@ fi
 old="$(in_backup 'date -u -d "8 days ago" +%Y%m%dT%H%M%SZ')-probe.dump.age"
 recent="$(in_backup 'date -u -d "6 days ago" +%Y%m%dT%H%M%SZ')-probe.dump.age"
 in_backup "printf 'age-encryption.org/v1' > /backups/$old; printf 'age-encryption.org/v1' > /backups/$recent" > /dev/null 2>&1
-earlier_success="$(jq -r .last_success_at "$tmp/status.json" 2> /dev/null)"
+earlier_success="$(status 2> /dev/null | jq -r .last_success_at 2> /dev/null)"
+told_before="$(told 2>&1 | cut -d"|" -f1)"
 
 compose exec -T s3stub touch /tmp/s3/refuse
 before="$(files)"
@@ -473,6 +636,36 @@ else
   bad a_failed_upload_is_a_failed_backup "$problems ($(printf '%s' "$out" | tail -n 2 | tr '\n' ' '))"
 fi
 
+# --- a_failed_backup_is_told, and a_failed_backup_moves_the_warning_too ---------------------------
+
+# The failed upload above: one notification of a failure, the attempt's, naming the step in its
+# fixed text and nothing of a command's output, to everyone, and leading to Settings, where the
+# backup line is.
+failed_at="$(jq -r .last_attempt_at "$tmp/failed.json" 2> /dev/null)"
+told_after="$(told 2>&1)"
+new_failures="$(comm -13 <(printf '%s\n' "$told_before" | grep '^failed-' | cut -d'|' -f1 | sort) \
+  <(printf '%s\n' "$told_after" | grep '^failed-' | cut -d'|' -f1 | sort))"
+line="$(printf '%s\n' "$told_after" | grep "^failed-$failed_at|")"
+problems=""
+[ "$new_failures" = "failed-$failed_at" ] ||
+  problems="$problems the failed backup at $failed_at gave the failures $(echo $new_failures);"
+got="$(printf '%s' "$line" | cut -d'|' -f1,3,5-)"
+want="failed-$failed_at||backup|Backup failed|It stopped at upload. The next one runs at $backup_at.|/settings"
+[ "$got" = "$want" ] || problems="$problems it is '$got', not '$want';"
+if [ -z "$problems" ]; then
+  ok a_failed_backup_is_told
+else
+  bad a_failed_backup_is_told "$problems"
+fi
+
+# The warning that none was made is the failed attempt's now, the third backup's replaced.
+problems="$(warning_problems "$failed_at" "$third_at")"
+if [ -z "$problems" ]; then
+  ok a_failed_backup_moves_the_warning_too
+else
+  bad a_failed_backup_moves_the_warning_too "$problems"
+fi
+
 backup_now -e BACKUP_KEEP_LOCAL_DAYS=7 > "$tmp/retention.log" 2>&1
 retention_code=$?
 after_success="$(files)"
@@ -486,6 +679,25 @@ if [ -z "$problems" ]; then
   ok local_copies_older_than_the_limit_are_removed
 else
   bad local_copies_older_than_the_limit_are_removed "$problems"
+fi
+
+# --- with_neither_notification_setting_nothing_is_sent --------------------------------------------
+
+# Both settings empty: the backup runs as before, the log says once that nothing is sent, and the
+# service is told nothing.
+told_before="$(told 2>&1 | cut -d"|" -f1)"
+out="$(backup_now -e BACKUP_NOTIFICATIONS_URL= -e BACKUP_NOTIFICATIONS_KEY= 2>&1)"
+code=$?
+problems=""
+[ "$code" -eq 0 ] || problems="$problems it exited $code: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ');"
+said="$(printf '%s\n' "$out" | grep -c 'so no notification is sent')"
+[ "$said" = 1 ] || problems="$problems the log says $said times that nothing is sent;"
+printf '%s\n' "$out" | grep -q 'notification service' && problems="$problems it tried the notification service;"
+[ "$(told 2>&1 | cut -d"|" -f1)" = "$told_before" ] || problems="$problems the service was told something;"
+if [ -z "$problems" ]; then
+  ok with_neither_notification_setting_nothing_is_sent
+else
+  bad with_neither_notification_setting_nothing_is_sent "$problems"
 fi
 
 # --- the_schedule_sleeps_until_the_next_time ------------------------------------------------------
