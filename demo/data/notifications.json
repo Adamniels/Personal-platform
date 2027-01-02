@@ -3,11 +3,11 @@
   "source": {
     "name": "Dev flow",
     "groups": [
-      {"key": "stopped", "name": "Something stopped", "description": "A card or a feature stopped and waits for you.", "on_by_default": true},
-      {"key": "ready", "name": "Ready for you", "description": "A card or a feature is ready for you to try or merge.", "on_by_default": true},
-      {"key": "answer", "name": "Needs an answer", "description": "A card asks a question before it can go on.", "on_by_default": true},
+      {"key": "stopped", "name": "Something stopped", "description": "A project, a card or a setup stopped, or a project reached its daily budget.", "on_by_default": true},
+      {"key": "ready", "name": "Ready for you", "description": "A card or a feature waits for you to merge it, or a setup waits for you.", "on_by_default": true},
+      {"key": "answer", "name": "Needs an answer", "description": "A card asks before it starts or is too thin to build, or your GitHub link needs renewing.", "on_by_default": true},
       {"key": "step", "name": "Your step", "description": "A step of yours can be done now.", "on_by_default": true},
-      {"key": "decisions", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
+      {"key": "decision", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
     ]
   },
   "notifications": [

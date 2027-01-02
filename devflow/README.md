@@ -1385,6 +1385,15 @@ shared, since no service imports from another's directory.
   nothing after it, kept as written. The default is Dev flow's own listener on the dev stack.
 - `DEVFLOW_RELEASE`, default `dev`: Dev flow's release, which a machine's `hello` answers. 1 to 128
   ASCII letters, digits and `._-`, beginning with a letter or a digit, as a release's tag is.
+- `DEVFLOW_NOTIFICATIONS_KEY`, unset by default: Dev flow's key to the notification service,
+  `ntf_` and 48 lowercase hex characters, the service's `NOTIFICATIONS_KEY_DEVFLOW`. Unset or
+  empty, Dev flow tells the owner nothing and the loop does not run, see "Telling the owner". A key
+  of another form stops Dev flow at startup, naming the setting and never repeating the value,
+  which `DevFlowSettings` also leaves out of what it prints.
+- `DEVFLOW_NOTIFICATIONS_URL`, default `http://127.0.0.1:8086`: the notification service's own
+  address, never the proxy's, read only with the key. A scheme, a host and an optional port, with
+  nothing after it; empty is unset. The manifest's `start` sets it on the dev stack, and the hosted
+  copy to `http://notifications:8086`.
 
 The defaults are right on the Mac mini and in CI, so neither sets them, the code host's fake
 included, except the listen address,
@@ -2338,6 +2347,102 @@ runner's items beside it, `waiting_items`, and `projects.bot_login` were dropped
 - `project_reads`: `project_id`, its primary key referencing `projects` with `ON DELETE CASCADE`, `user_id`,
   `last_attempt_at`, `last_success_at`, null before a read succeeds, and `last_error`, the phrase,
   null after a success.
+
+## Telling the owner
+
+When something new waits for the owner, or something stopped, he is told on his devices within a
+couple of minutes, through the notification service, see "How a feature sends a notification" in
+`notifications/README.md`, and a press opens it. What is told is the one list of what waits, the
+same `WaitingStore.For` Needs you, the menu and Home read, so the notification and the page never
+disagree. It runs only with `DEVFLOW_NOTIFICATIONS_KEY`, see "Settings"; without it nothing is
+sent.
+
+**The loop**, `Teller` in `src/DevFlow/Telling/`, a hosted service of its own, looks as it starts
+and then every 30 seconds. It first says Dev flow's groups, `PUT
+/notifications/api/source/groups`, until the service has taken them, and sends nothing before
+then. It then lists the users in `poll_targets`, as the poller does, and for each reads the list as
+that user and compares it with `told_items` by each item's key, the one Needs you names it by in
+`/devflow?item=<key>`, and its group, since a card waiting to be merged and the same card stopped
+share the key `card/<project>/<number>` and each is told:
+
+- **New**: it is remembered with the time it was first seen.
+- **Still there a minute later and not told**: it is sent, `POST
+  /notifications/api/source/notifications`, then recorded as told. So what is solved within the
+  minute is never told, and it is told once however often the list is read.
+- **Gone**: it is forgotten, so it is told again if it comes back.
+- **A user's first look**, recorded in `told_looks`, records everything already waiting as told
+  without sending it, so turning this on never gives a heap.
+
+The `id` sent is the item's key, its group and when it was first seen, `<key>#<group>@<time>`, so a
+request repeated after a lost answer is one notification, and the same thing back later is a new
+one. A failure, no answer in 5 seconds, no connection, a `401`, a `429` or a `5xx`, is logged once
+until the service answers again; what was due stays untold and is sent at the next look, and the
+rest of that look only records. A `422` or another `4xx` would be refused again, so it is logged
+and recorded as told. Nothing in Dev flow waits for the loop: reading the list, the pages and the
+API are as fast with the service down.
+
+**The groups**, in `Groups.cs`, the same five `demo/data/notifications.json` says, since the
+service keeps one list per source for every account; `GroupsTests` holds the two to each other:
+
+| Group | Key | On at first | What is told in it |
+| --- | --- | --- | --- |
+| Something stopped | `stopped` | yes | a stopped project, the daily budget reached, a stopped card, a project that cannot run its cards, a setup whose check failed or whose run stopped |
+| Ready for you | `ready` | yes | a card whose pull request waits, a feature ready or waiting, a setup run that waits |
+| Needs an answer | `answer` | yes | a card's questions, a card too thin to build, the GitHub link to renew |
+| Your step | `step` | yes | a step that can be done now, never one for later |
+| Decisions to look at | `decision` | no | a decision's issue, and a feature's decision not answered |
+
+Left out is what the owner stopped himself: a card, "Stopped by you", and a feature held by a run
+he stopped, a review, a fix or a conflict. A setup run he stops is put back to run again, so it is
+never in the list. Whether he wants a group is the service's to judge; Needs you shows it whatever
+he chose.
+
+**What it says**, `WaitingItems` in `src/DevFlow/Telling/`, for each kind in the list: the title
+says what happened and to what, such as "Card stopped: <title>", "Ready to merge: <title>",
+"Pull request waits: <title>", "Feature ready to merge: <title>", "Questions before starting:
+<title>", "Too thin to build: <title>", "Your step: <title>", "Project stopped: <name>", "Daily
+budget reached: <name>" or "Setup check failed: <name>"; the body is the project's name and, where
+the list has one, the reason, "trailnotes · It reached the most turns a run may take". Each is put
+on one line and cut at a word to the contract's lengths, 120 and 300 characters, with "…". The text
+from GitHub or an agent is sent as plain text, and a secret is never in it, since the list holds
+none. The path is the item's own, `/devflow?item=<key>`; for the link to renew, which has no page of
+its own, `/devflow/projects`, where it is renewed. A new kind in the list fails
+`TellingTests.Every_kind_has_its_group_its_text_and_its_address` until it has its group here.
+
+**The tables**, from `migrations/0103_told_items.sql`, each guarded like every scoped table:
+
+- `told_items`: `user_id`, `item_key`, `item_group`, `first_seen_at`, `notification_id`, the id it
+  is sent with, and `told_at`, null until the service took it; its key is the user, the item's key
+  and its group.
+- `told_looks`: `user_id` and `first_looked_at`, one per user the loop has looked at.
+
+**The port and the client.** Everything Dev flow asks the service goes through `INotifications`,
+`SayGroups` and `Send`, answering accepted, refused with a status, or unavailable.
+`NotificationsAdapter` is its one implementation, and the tests use a stand in for the service
+behind its `HttpClient`. The adapter calls the service's own address, `DEVFLOW_NOTIFICATIONS_URL`,
+with `Authorization: Bearer <DEVFLOW_NOTIFICATIONS_KEY>`, the only header carrying it, and no
+`Origin`, since the source routes take a key and never a session. It follows no redirect, retries
+nothing, and waits 5 seconds a call. It does so through a client generated from
+`contracts/notifications/openapi.json`, as condition 1 of "How features reach each other" in
+`High-level/docs/feature-contract.md` requires, by Kiota 1.38.0, a .NET local tool in
+`.config/dotnet-tools.json`, into `src/DevFlow/Telling/Generated/`, which is committed; its types
+never leave the adapter. After the service's source routes change, regenerate it from `devflow/`:
+
+```sh
+dotnet tool restore
+dotnet kiota generate --openapi ../contracts/notifications/openapi.json --language CSharp \
+  --include-path '/notifications/api/source/groups#PUT' \
+  --include-path '/notifications/api/source/notifications#POST' \
+  --class-name NotificationsClient --namespace-name DevFlow.Telling.Generated \
+  --exclude-backward-compatible --clean-output --output src/DevFlow/Telling/Generated
+```
+
+`NotificationsClientTests` runs the same and fails while the committed client differs.
+
+**In the fake mode** two addresses let a browser test tell without waiting, each for the caller
+alone and `404` without the key: `POST /devflow/api/fake/look`, a look at the caller now, answered
+once it is done, and `POST /devflow/api/fake/told-age` `{"minutes": n}`, which makes what the
+caller's looks saw `n` minutes older, so the next look tells what is due.
 
 ## Cards
 
@@ -8692,6 +8797,7 @@ service, organised in
 feature folders: `Settings`, `Health` (health and whoami), `Status`, `CodeHost` (the interfaces, their
 records, the fake and, in `GitHub`, the adapter), `Link` (linking GitHub and a usable token), `Vault`,
 `Projects` (connecting a repository), `Reading` (the snapshot, the loop and the waiting list),
+`Telling` (telling the owner what waits, and the notification service's client),
 `Workers` (the worker key, the worker scheme and the worker API), `Pages` and `Api` today, more with
 later slices, as `review/` is. Two projects stand beside it because a second program needs them:
 `src/DevFlow.Worker/`, the worker, a console program, and `src/DevFlow.Protocol/`, the types it and
@@ -8715,6 +8821,11 @@ details, with no MVC. JSON is snake case on the wire, as review's, the brain's a
 
 **Microsoft.AspNetCore.OpenApi for the schema**, at review's version, for review's reasons, see
 "Libraries review is built on" in `review/README.md`.
+
+**Microsoft.Kiota.Bundle 2.1.6 for the notification service's client**, the runtime of the client
+Kiota 1.38.0 generates from `contracts/notifications/openapi.json`, the versions Review has for the
+brain's, since the contract's first condition for one service calling another is a generated
+client. See "Telling the owner".
 
 **xUnit v3 for the tests**, with `Microsoft.AspNetCore.Mvc.Testing` for `TestServer` and
 `Microsoft.Extensions.TimeProvider.Testing` for the clock, review's test packages at its versions.

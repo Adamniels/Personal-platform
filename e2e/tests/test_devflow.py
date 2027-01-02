@@ -4117,6 +4117,74 @@ def test_a_stopped_card_tells_me_why_and_i_run_it_again(
     )
 
 
+def _tell_now(page: Page, base_url: str) -> None:
+    """Dev flow's loop that tells the owner looks at this account now, as it
+    does every 30 seconds, with the fake mode's address for it."""
+    looked = page.request.post("/devflow/api/fake/look", headers={"Origin": base_url})
+    assert looked.status == 204, looked.text()
+
+
+def test_i_am_told_when_a_card_stops(
+    page: Page, invite_code: str, base_url: str, devflow_world
+):
+    """A card that stops is told to the owner a minute later, in the list at
+    /notifications, and a press there opens that card's item under Needs you.
+    See "Telling the owner" in devflow/README.md."""
+    register_and_log_in(page, invite_code, base_url)
+    project = _card_project(page, base_url, devflow_world)
+    # The first look at the account, before anything stopped: what waited then
+    # is recorded as told without telling it.
+    _tell_now(page, base_url)
+
+    # The fake world stops the card: it fails twice with nothing pushed.
+    failed = _failure(True, TURNS)
+    for _ in range(2):
+        _fake_run(page, base_url, project, failed, leave_no_commit=True)
+
+    # Seen, it is told once it has waited a minute, which the test does not
+    # wait for: what the loop saw is made two minutes older.
+    _tell_now(page, base_url)
+    aged = page.request.post(
+        "/devflow/api/fake/told-age", data={"minutes": 2}, headers={"Origin": base_url}
+    )
+    assert aged.status == 204, aged.text()
+    _tell_now(page, base_url)
+
+    title = f"Card stopped: {CARD_TITLE}"
+    told = None
+    for _ in range(60):
+        answer = page.request.get("/notifications/api/notifications")
+        assert answer.status == 200, answer.text()
+        told = next(
+            (each for each in answer.json()["notifications"] if each["title"] == title),
+            None,
+        )
+        if told is not None:
+            break
+        page.wait_for_timeout(250)
+    assert told is not None, "the stopped card was never told"
+    assert told["path"] == f"/devflow?item=card/{project}/{CARD}"
+    assert told["source_name"] == "Dev flow"
+    assert told["group_name"] == "Something stopped"
+
+    # In the list, with the project and why, and a press opens its item.
+    page.goto("/notifications")
+    row = page.get_by_role("main").get_by_role(
+        "link", name=re.compile(f"^{re.escape(title)}")
+    )
+    expect(row).to_contain_text(f"{NAME} · {TWICE}")
+    row.click()
+    expect(page).to_have_url(f"{base_url}/devflow?item=card/{project}/{CARD}")
+    stopped = page.get_by_role("article", name=CARD_TITLE)
+    expect(stopped).to_be_visible()
+    expect(stopped).to_contain_text(TWICE)
+
+    # Looked at again, it is not told twice.
+    _tell_now(page, base_url)
+    again = page.request.get("/notifications/api/notifications").json()
+    assert [each["title"] for each in again["notifications"]].count(title) == 1
+
+
 def test_a_stopped_card_is_run_again_from_its_page(
     page: Page, invite_code: str, base_url: str, viewport: str, devflow_world
 ):

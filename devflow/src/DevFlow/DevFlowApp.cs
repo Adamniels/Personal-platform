@@ -28,6 +28,7 @@ using DevFlow.Setup;
 using DevFlow.Status;
 using DevFlow.Stops;
 using DevFlow.Tailscale;
+using DevFlow.Telling;
 using DevFlow.Usage;
 using DevFlow.Values;
 using DevFlow.Watching;
@@ -277,6 +278,22 @@ public static class DevFlowApp
                 provider.GetRequiredService<ILogger<MergeRequestLoop>>()));
         }
 
+        // Telling the owner what came to wait, a loop of its own that nothing waits for, only with
+        // Dev flow's key to the notification service. A test's stand in for the service comes first.
+        // See "Telling the owner" in devflow/README.md.
+        if (settings.Telling is { } telling)
+        {
+            builder.Services.TryAddSingleton<INotifications>(provider => new NotificationsAdapter(
+                NotificationsAdapter.Client(), telling.Url, telling.Key, provider.GetRequiredService<TimeProvider>()));
+            builder.Services.AddSingleton(provider => new Teller(
+                database,
+                provider.GetRequiredService<WaitingStore>().For,
+                provider.GetRequiredService<INotifications>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<ILogger<Teller>>()));
+            builder.Services.AddHostedService(provider => provider.GetRequiredService<Teller>());
+        }
+
         if (settings.ExposeOpenApi)
         {
             builder.Services.AddDevFlowOpenApi();
@@ -342,6 +359,7 @@ public static class DevFlowApp
             app.MapFakeCodeHost();
             app.MapFakeSignIn(redirect);
             app.MapFakeWorker();
+            app.MapFakeTelling();
         }
 
         if (settings.ExposeOpenApi)

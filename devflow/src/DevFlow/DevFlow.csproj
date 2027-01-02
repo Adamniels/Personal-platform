@@ -9,6 +9,11 @@
   <ItemGroup>
     <!-- Generates the OpenAPI document contracts/devflow/openapi.json holds, see devflow/README.md. -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <!--
+      The runtime of the notification service's client, which Kiota generates into Telling/Generated/
+      from contracts/notifications/openapi.json. See "Telling the owner" in devflow/README.md.
+    -->
+    <PackageReference Include="Microsoft.Kiota.Bundle" />
   </ItemGroup>
   <ItemGroup>
     <!--
