@@ -1,5 +1,8 @@
 using Microsoft.Extensions.FileProviders;
 
+using Notifications.Api;
+using Notifications.Sending;
+
 using PlatformAuth;
 
 using PlatformData;
@@ -11,7 +14,7 @@ namespace Notifications.Pages;
 /// answers the page's address, and its built files are served under /notifications/assets/. See
 /// "What it serves" in notifications/README.md.
 /// </summary>
-public static class PageEndpoints
+public static partial class PageEndpoints
 {
     /// <summary>The addresses of the application. Anything else under /notifications is 404.</summary>
     public static readonly IReadOnlyList<string> Addresses = ["/notifications", "/notifications/settings"];
@@ -89,8 +92,20 @@ public static class PageEndpoints
         var index = Path.Combine(webRoot, "index.html");
         foreach (var address in Addresses)
         {
-            routes.MapGet(address, (HttpContext context) =>
+            routes.MapGet(address, async (HttpContext context, UserDb db, TimeProvider time, ILoggerFactory logs) =>
                 {
+                    // Opening a page makes the account a recipient, see "Who it is for" in
+                    // notifications/README.md. The page needs nothing from the database, so it is
+                    // served when that fails, and the next page tries again.
+                    try
+                    {
+                        await Recipients.Record(db, context.UserId(), time.GetUtcNow(), context.RequestAborted);
+                    }
+                    catch (Exception failed) when (failed is not OperationCanceledException)
+                    {
+                        LogRecordFailed(logs.CreateLogger(typeof(PageEndpoints)), failed);
+                    }
+
                     // Revalidated on every load, so a new build is seen at once.
                     context.Response.Headers.CacheControl = "no-cache";
                     return TypedResults.PhysicalFile(index, "text/html; charset=utf-8");
@@ -101,4 +116,7 @@ public static class PageEndpoints
 
         return routes;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recording the account as a recipient failed; the page is served all the same")]
+    private static partial void LogRecordFailed(ILogger logger, Exception failed);
 }

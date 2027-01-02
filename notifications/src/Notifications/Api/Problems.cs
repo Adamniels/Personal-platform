@@ -43,6 +43,38 @@ internal static class Problems
             Detail = string.Join("; ", fields.Select(pair => $"{pair.Key} {pair.Value}")),
         });
 
+    /// <summary>The source may not do this, such as sending to everyone.</summary>
+    public static ProblemHttpResult Forbidden(string detail) =>
+        TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Forbidden", detail: detail);
+
+    /// <summary>Every route under <c>/notifications/api/source/</c>: the source's key and nothing
+    /// else, <see cref="Sources.SourceAuthentication.Policy"/>, a 401 with an empty body without
+    /// one, what it answers when it does what was asked, and the problems it may answer.</summary>
+    public static RouteHandlerBuilder SourceRoute(this RouteHandlerBuilder route, string name, string summary, string description, int success, params int[] problems)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        route.RequireAuthorization(Sources.SourceAuthentication.Policy)
+            .WithTags("Sources")
+            .WithName(name)
+            .WithSummary(summary)
+            .WithDescription(description)
+            .Produces(success)
+            .Produces(StatusCodes.Status401Unauthorized);
+        foreach (var status in problems)
+        {
+            if (status == StatusCodes.Status422UnprocessableEntity)
+            {
+                route.ProducesValidationProblem(status);
+            }
+            else
+            {
+                route.ProducesProblem(status);
+            }
+        }
+
+        return route;
+    }
+
     /// <summary>Every route under <c>/notifications/api/</c> that reads or changes a user's data:
     /// the <see cref="PlatformAuthPolicies.Api"/> policy, a 401 with an empty body without a valid
     /// token, and the problems it may answer, named in the schema. Closed to agents: an agent

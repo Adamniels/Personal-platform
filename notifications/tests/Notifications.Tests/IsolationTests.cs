@@ -36,6 +36,12 @@ public sealed partial class IsolationTests
         CREATE POLICY probe_user ON probe USING ({Guard}) WITH CHECK ({Guard});
         """;
 
+    // The two tables not scoped to a user, on purpose: groups, the sources' own lists, which hold
+    // nothing about a person, and recipients, only the ids of the accounts that have used
+    // notifications, which the loop reads with no user to know whose to look at, as Dev flow's
+    // poll_targets. Everything after that runs as the user through the door.
+    private static readonly string[] Unscoped = ["groups", "recipients"];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -126,7 +132,7 @@ public sealed partial class IsolationTests
         // Every migration in notifications/migrations/ has run on this database, so a table a later one
         // adds without its guard fails here.
         await using var database = await Databases.Notifications.Migrated(Ct);
-        Assert.Empty(await IsolationChecks.Unguarded(database, unguarded: [], Ct));
+        Assert.Empty(await IsolationChecks.Unguarded(database, unguarded: Unscoped, Ct));
 
         // And a table made the way the slice settles passes, so the check is not refusing all.
         await using (var owner = await database.OpenOwner(Ct))
@@ -134,7 +140,41 @@ public sealed partial class IsolationTests
             await TestDatabase.Execute(owner, Probe, Ct);
         }
 
-        Assert.Empty(await IsolationChecks.Unguarded(database, unguarded: [], Ct));
+        Assert.Empty(await IsolationChecks.Unguarded(database, unguarded: Unscoped, Ct));
+    }
+
+    [Fact]
+    public async Task TheTwoUnscopedTablesHoldNoPersonAndRecipientsAreAddedOnlyAsThemselves()
+    {
+        await using var database = await Databases.Notifications.Migrated(Ct);
+        await using var admin = await database.OpenAdmin(Ct);
+        var columns = (await admin.QueryAsync<(string, string)>(new CommandDefinition(
+            """
+            SELECT table_name::text, column_name::text FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name IN ('groups', 'recipients')
+            ORDER BY table_name, ordinal_position
+            """, cancellationToken: Ct))).ToList();
+        Assert.Equal(
+        [
+            ("groups", "source"), ("groups", "key"), ("groups", "source_name"), ("groups", "name"),
+            ("groups", "description"), ("groups", "on_by_default"), ("groups", "position"),
+            ("recipients", "user_id"), ("recipients", "first_seen_at"),
+        ], columns);
+
+        await using var door = await UserDb.Open(NotificationsSettings.Service, database.App(), NotificationsSettings.AppDatabaseUrl, Ct);
+        const string Add = "INSERT INTO recipients (user_id, first_seen_at) VALUES (@user, now())";
+        await door.InUserTransaction(Alice, transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            Add, new { user = Alice }, transaction, cancellationToken: Ct)), Ct);
+
+        // Read by anyone, the loop with no user included, but added only as oneself, and never
+        // changed or removed.
+        Assert.Equal(1, await door.WithoutUser(transaction => transaction.Connection!.QuerySingleAsync<int>(new CommandDefinition(
+            "SELECT count(*)::int FROM recipients", transaction: transaction, cancellationToken: Ct)), Ct));
+        await RefusedAs(door, Alice, "row-level security", "INSERT INTO recipients (user_id, first_seen_at) VALUES (@bob, now())");
+        await Assert.ThrowsAsync<PostgresException>(() => door.WithoutUser(transaction => transaction.Connection!.ExecuteAsync(new CommandDefinition(
+            Add, new { user = Bob }, transaction, cancellationToken: Ct)), Ct));
+        await RefusedAs(door, Alice, "permission denied", "UPDATE recipients SET first_seen_at = now()");
+        await RefusedAs(door, Alice, "permission denied", "DELETE FROM recipients");
     }
 
     [Fact]
@@ -187,7 +227,7 @@ public sealed partial class IsolationTests
             "open_table: 0 policies, not exactly the door's one",
             "owner_only: policy owner_only_user is not the door's",
             "select_only: policy select_only_user is not the door's",
-        ], await IsolationChecks.Unguarded(database, unguarded: [], Ct));
+        ], await IsolationChecks.Unguarded(database, unguarded: Unscoped, Ct));
     }
 
     [Fact]

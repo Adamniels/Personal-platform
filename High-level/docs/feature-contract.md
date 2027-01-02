@@ -207,9 +207,21 @@ design refuses to do everywhere else. `Brain/docs/trust-model.md` covers where t
 
 ## Reminders are delivery, not a feature
 
-A feature sends a request: tell the user this, at this time or under this condition. Nothing
-gets linked. Self authored reminders, "call the dentist", "look at the Q3 numbers on Friday", go
-through the same service with the user as the source instead of a feature.
+A feature sends a request: tell the user this, now or at this time. Nothing gets linked. Self
+authored reminders, "call the dentist", "look at the Q3 numbers on Friday", go through the same
+service with the user as the source instead of a feature.
+
+**The condition is the feature's, never the service's.** The notification service knows nothing
+about any feature: it never asks whether a card stopped or how many cards are due. The feature
+works out its own condition, "more than 20 are due", and sends; when the answer changes before the
+time comes, it sends again in the same slot, which replaces the one waiting, or takes it back. A
+feature needs three things and no change to the service: a key, its list of groups, said with
+`PUT /notifications/api/source/groups` as it starts, and its calls, `POST
+/notifications/api/source/notifications` with an `id` of its own choosing, so sending again is
+safe, and an optional `slot` and `send_at`, and `DELETE /notifications/api/source/waiting/{slot}`.
+Whether the owner wants a group is the service's to judge, when the notification is due. How, with
+worked examples, is "How a feature sends a notification" in `notifications/README.md`, and the
+schema is `contracts/notifications/openapi.json`.
 
 **A reminder is never read as a signal about the person.** It is not evidence, it is not a
 preference, and it never influences ranking, generation or any other output. It is a note the
@@ -241,12 +253,19 @@ it:
   default, see `Core/docs/core-architecture.md` for the value and why. The identity is whatever the
   verified token says.
 - On anything that changes state, check that the `Origin` header is the platform's own, and never
-  change state on a GET. That is the CSRF defence in full. The known exceptions are two, both Dev
-  flow's: its return from GitHub, `GET /devflow/github/callback`, which GitHub can only send as a
+  change state on a GET. That is the CSRF defence in full. The known exceptions are three. Two are
+  Dev flow's: its return from GitHub, `GET /devflow/github/callback`, which GitHub can only send as a
   GET and which a single use state bound to the user makes safe instead, and its worker and
   machine routes, which take a worker's or a machine's key and never a cookie, so no browser's
   session reaches them, see the second way below; both are in "Security decisions and accepted
-  risks" in `devflow/docs/devflow-architecture.md`.
+  risks" in `devflow/docs/devflow-architecture.md`. The notification service's source routes are
+  outside the check for the same reason, see the second way below. The third is the
+  notification service's: opening one of its pages, or asking for the number of unread, makes the
+  account a recipient, one of the accounts `everyone` means and whose notifications its loop looks
+  at. That write is an insert of the account's own id and the time, which does nothing when the
+  account is one already, so a forged request gains nothing: it can only make the victim what
+  their own next visit would make them, changes nothing anyone sees, and reads nothing back. See
+  "Who it is for" in `notifications/README.md`.
 - Treat a missing token, an expired one and one that fails verification the same way. An API call
   returns 401 and the frontend refreshes and retries; a plain page load redirects to the core's
   refresh endpoint with the path to come back to. The feature never decides whether someone needs
@@ -265,8 +284,15 @@ read no cookie, so a browser's session cannot reach them, and for that reason th
 does it, and why it is safe, is "Workers" in `devflow/README.md` and "Security decisions and
 accepted risks" in `devflow/docs/devflow-architecture.md`. Dev flow's machines authenticate the
 same way, with a machine's own key, `dfm_…`, on its machine routes alone, which lead to the user who
-enrolled the machine, see "Machines" there. A feature that wants a key of its own follows that, not
-a token of its own making.
+enrolled the machine, see "Machines" there. The notification service's sources, Dev flow, the
+backup job and the release program, hold one each too, `Authorization: Bearer ntf_…`, a setting
+given to the source and to the service, which keeps only its hash. It names a source rather than a
+user: each notification names the user it is for, and the service then runs as that user through
+the door. It lets the source say its groups, send its notifications and take them back, and
+nothing else: it reads no list, no device and no setting, and opens no user's route. Its routes,
+under `/notifications/api/source/`, read no cookie and sit outside the `Origin` check, as the
+worker routes do. See "Sources" in `notifications/README.md`. A feature that wants a key of its
+own follows these, not a token of its own making.
 
 **A third way, an agent's token, on a route that names a level.** An agent, such as Claude in a
 chat the owner opens, acts for the owner without a browser. It holds an agent key of its own, made

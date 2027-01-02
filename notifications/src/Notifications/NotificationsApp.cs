@@ -7,7 +7,9 @@ using Notifications.Devices;
 using Notifications.Health;
 using Notifications.Pages;
 using Notifications.Push;
+using Notifications.Sending;
 using Notifications.Settings;
+using Notifications.Sources;
 
 using PlatformAuth;
 
@@ -53,9 +55,15 @@ public static class NotificationsApp
         // An unhandled error is an RFC 9457 problem document, application/problem+json.
         builder.Services.AddProblemDetails();
         builder.Services.AddPlatformAuth(options => options.CoreUrl = settings.CoreUrl);
+        // The second way a request authenticates, a source's key, on the source routes alone.
+        builder.Services.AddSourceAuthentication();
         // Registered as instances, so the container hands them out and never disposes them.
         builder.Services.AddSingleton(database);
         builder.Services.AddSingleton(settings.Sources);
+        builder.Services.AddSingleton<SendSignal>();
+        // The loop that sends what is due, see "Sending" in notifications/README.md.
+        builder.Services.AddSingleton<Sender>();
+        builder.Services.AddHostedService<SendLoop>();
         // The key a browser subscribes with and Web Push is signed with; with fake push and none
         // set, one made for this process, see "How it pushes" in notifications/README.md.
         builder.Services.AddSingleton(settings.Vapid ?? VapidKey.Generate());
@@ -72,8 +80,12 @@ public static class NotificationsApp
 
         var app = builder.Build();
         app.UseExceptionHandler();
-        // In front of routing, so every route, one added later included, is covered.
-        app.UsePlatformOriginCheck(settings.PublicOrigin);
+        // In front of routing, so every route, one added later included, is covered, but a
+        // source's: a source is not a browser, sends no Origin, and its routes read no cookie, so
+        // there is no session for another site to ride.
+        app.UseWhen(
+            context => !SourceAuthentication.IsSourcePath(context.Request.Path),
+            browser => browser.UsePlatformOriginCheck(settings.PublicOrigin));
         app.UseBuiltFiles(webRoot);
         app.UseRouting();
         app.UseAuthentication();
@@ -81,6 +93,8 @@ public static class NotificationsApp
 
         app.MapHealth();
         app.MapDevices();
+        app.MapGroups();
+        app.MapSourceNotifications();
         app.MapPages(webRoot);
         if (settings.ExposeOpenApi)
         {

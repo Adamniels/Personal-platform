@@ -205,8 +205,14 @@ change here.
 - `openapi.json`: the OpenAPI document the service generates with `Microsoft.AspNetCore.OpenApi`, at
   `GET /notifications/api/openapi.json`, with keys sorted, a two space indent and a trailing
   newline. The route is mapped only when `NOTIFICATIONS_EXPOSE_OPENAPI=1`, for the test and for
-  regenerating this file, so the running service serves it nowhere. It holds health and whoami
-  until the cards that add the routes a source calls.
+  regenerating this file, so the running service serves it nowhere. It holds the page's routes,
+  tagged `Notifications`, and the three a source calls, tagged `Sources`, under
+  `/notifications/api/source/`: `PUT groups`, `POST notifications` and `DELETE waiting/{slot}`,
+  each with `Authorization: Bearer ntf_…`. A source is written against these, whatever its
+  language: the backup job and the release program, in shell, against the routes and their
+  answers, and a C# source, Dev flow first, against the schema. What each field means, its limits
+  and how `id` and `slot` behave, is "How a feature sends a notification" in
+  `notifications/README.md`.
 
 The service's `ContractTests` checks that it still generates these bytes, and that the running
 service serves no schema; `UPDATE_CONTRACTS=1` regenerates the file, whose diff is reviewed. See

@@ -88,6 +88,75 @@ internal sealed class Api : IAsyncDisposable
             text);
     }
 
+    /// <summary>A call as a source makes it: its key in the <c>Authorization</c> header, with no
+    /// cookie and no <c>Origin</c>, as a program that is not a browser sends it.</summary>
+    public async Task<Answer> AsSource(string key, string method, string pathAndQuery, JsonNode? body = null)
+    {
+        using var client = Service.Server.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), pathAndQuery);
+        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {key}");
+        if (body is not null)
+        {
+            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request, Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        return new Answer(
+            (int)response.StatusCode,
+            response.Content.Headers.ContentType?.ToString(),
+            text.Length == 0 || response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) != true ? null : JsonNode.Parse(text),
+            text);
+    }
+
+    /// <summary>A source's groups said, asserted taken.</summary>
+    public async Task SayGroups(string key, string name, params (string Key, bool On)[] groups)
+    {
+        var answer = await AsSource(key, "PUT", "/notifications/api/source/groups", new JsonObject
+        {
+            ["name"] = name,
+            ["groups"] = new JsonArray([.. groups.Select(group => (JsonNode)new JsonObject
+            {
+                ["key"] = group.Key,
+                ["name"] = $"The {group.Key} group",
+                ["description"] = $"What {group.Key} tells.",
+                ["on_by_default"] = group.On,
+            })]),
+        });
+        Assert.True(answer.Status == StatusCodes.Status204NoContent, answer.Text);
+    }
+
+    /// <summary>A notification as <paramref name="key"/>'s source sends it: to the token's user,
+    /// in the group <c>stopped</c>, now, unless <paramref name="change"/> says otherwise.</summary>
+    public Task<Answer> Notify(string key, string id, Action<JsonObject>? change = null)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = id,
+            ["group"] = "stopped",
+            ["to"] = Me.ToString(),
+            ["title"] = $"Card {id} stopped",
+            ["body"] = "Its check failed twice.",
+            ["path"] = "/devflow/cards/1",
+        };
+        change?.Invoke(body);
+        return AsSource(key, "POST", "/notifications/api/source/notifications", body);
+    }
+
+    /// <summary>Every notification's row, by source, its id and user.</summary>
+    public Task<List<Row>> Rows() => AsAdmin<Row>($"{Row.Select} ORDER BY source, source_id, user_id");
+
+    /// <summary>The loop's one look, as the service's own loop makes it, waited for.</summary>
+    public Task Tick() => Service.Services.GetRequiredService<Notifications.Sending.Sender>().RunOnce(Ct);
+
+    /// <summary>What the fake push sender kept, with <c>NOTIFICATIONS_PUSH=fake</c>.</summary>
+    public IReadOnlyList<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> Pushed =>
+        ((Notifications.Push.FakePushSender)Service.Services.GetRequiredService<Notifications.Push.IPushSender>()).Sent;
+
+    /// <summary>Another door to this test's database, as a second process of the service would
+    /// hold, disposed by the caller.</summary>
+    public Task<UserDb> OpenDoor() => UserDb.Open(NotificationsSettings.Service, _database.App(), NotificationsSettings.AppDatabaseUrl, Ct);
+
     public Task<Answer> Get(string pathAndQuery) => Call("GET", pathAndQuery);
 
     public Task<Answer> Post(string path, JsonNode? body = null, string userAgent = ChromeOnMac) => Call("POST", path, body, userAgent);
@@ -180,4 +249,70 @@ internal sealed record Answer(int Status, string? ContentType, JsonNode? Body, s
     /// <summary>The fields a 422's problem document names, from its <c>errors</c>.</summary>
     public IEnumerable<string> Fields =>
         Body?["errors"]?.AsObject().Select(pair => pair.Key) ?? [];
+}
+/// <summary>A notification's row as the tests read it, past every policy.</summary>
+internal sealed record Row(Guid UserId, string Source, string SourceId, string GroupKey, string Title, string? Slot, string State)
+{
+    public const string Select = "SELECT user_id AS UserId, source AS Source, source_id AS SourceId, group_key AS GroupKey, title AS Title, slot AS Slot, state AS State FROM notifications";
+}
+/// <summary>A push sender that answers as a test says, for each send, and keeps each, in order.</summary>
+internal sealed class ScriptedPush(Func<Notifications.Push.PushTarget, Notifications.Push.PushMessage, CancellationToken, Task<Notifications.Push.PushResult>> answer)
+    : Notifications.Push.IPushSender
+{
+    private readonly List<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> _sent = [];
+
+    public static ScriptedPush Answering(Notifications.Push.PushOutcome outcome) =>
+        new((_, _, _) => Task.FromResult(new Notifications.Push.PushResult(outcome, outcome.ToString())));
+
+    public IReadOnlyList<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> Sent
+    {
+        get
+        {
+            lock (_sent)
+            {
+                return [.. _sent];
+            }
+        }
+    }
+
+    public Task<Notifications.Push.PushResult> Send(Notifications.Push.PushTarget target, Notifications.Push.PushMessage message, CancellationToken cancellationToken)
+    {
+        lock (_sent)
+        {
+            _sent.Add((target, message));
+        }
+
+        return answer(target, message, cancellationToken);
+    }
+}
+
+/// <summary>A logger that keeps each entry, for a test that says what was logged.</summary>
+internal sealed class ListLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+{
+    private readonly List<string> _entries = [];
+
+    public IReadOnlyList<string> Entries
+    {
+        get
+        {
+            lock (_entries)
+            {
+                return [.. _entries];
+            }
+        }
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        ArgumentNullException.ThrowIfNull(formatter);
+        lock (_entries)
+        {
+            _entries.Add(exception is null ? formatter(state, exception) : $"{formatter(state, exception)}: {exception}");
+        }
+    }
 }
