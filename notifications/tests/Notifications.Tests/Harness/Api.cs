@@ -88,6 +88,44 @@ internal sealed class Api : IAsyncDisposable
             text);
     }
 
+    /// <summary>A call as a source makes it: its key in the <c>Authorization</c> header, with no
+    /// cookie and no <c>Origin</c>, as a program that is not a browser sends it.</summary>
+    public async Task<Answer> AsSource(string key, string method, string pathAndQuery, JsonNode? body = null)
+    {
+        using var client = Service.Server.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), pathAndQuery);
+        request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {key}");
+        if (body is not null)
+        {
+            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request, Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        return new Answer(
+            (int)response.StatusCode,
+            response.Content.Headers.ContentType?.ToString(),
+            text.Length == 0 || response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) != true ? null : JsonNode.Parse(text),
+            text);
+    }
+
+    /// <summary>A source's groups said, asserted taken.</summary>
+    public async Task SayGroups(string key, string name, params (string Key, bool On)[] groups)
+    {
+        var answer = await AsSource(key, "PUT", "/notifications/api/source/groups", new JsonObject
+        {
+            ["name"] = name,
+            ["groups"] = new JsonArray([.. groups.Select(group => (JsonNode)new JsonObject
+            {
+                ["key"] = group.Key,
+                ["name"] = $"The {group.Key} group",
+                ["description"] = $"What {group.Key} tells.",
+                ["on_by_default"] = group.On,
+            })]),
+        });
+        Assert.True(answer.Status == StatusCodes.Status204NoContent, answer.Text);
+    }
+
     public Task<Answer> Get(string pathAndQuery) => Call("GET", pathAndQuery);
 
     public Task<Answer> Post(string path, JsonNode? body = null, string userAgent = ChromeOnMac) => Call("POST", path, body, userAgent);

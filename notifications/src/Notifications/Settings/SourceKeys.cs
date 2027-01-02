@@ -16,13 +16,26 @@ namespace Notifications.Settings;
 /// </summary>
 public sealed class SourceKeys
 {
+    /// <summary>Each source's name, the setting that holds its key, in the order checked, and
+    /// whether it may send to <c>everyone</c>, every account that has used notifications: only the
+    /// platform's own sources, the backup and the release program, whose news is every account's,
+    /// as the backup line on Home is shown to every account. A feature's source sends to one user,
+    /// its own data's.</summary>
+    public static readonly IReadOnlyList<(string Source, string Setting, bool ToEveryone)> Entries =
+    [
+        ("devflow", "NOTIFICATIONS_KEY_DEVFLOW", false),
+        ("backup", "NOTIFICATIONS_KEY_BACKUP", true),
+        ("release", "NOTIFICATIONS_KEY_RELEASE", true),
+    ];
+
     /// <summary>Each source's name and the setting that holds its key, in the order checked.</summary>
     public static readonly IReadOnlyList<(string Source, string Setting)> Settings =
-    [
-        ("devflow", "NOTIFICATIONS_KEY_DEVFLOW"),
-        ("backup", "NOTIFICATIONS_KEY_BACKUP"),
-        ("release", "NOTIFICATIONS_KEY_RELEASE"),
-    ];
+        [.. Entries.Select(entry => (entry.Source, entry.Setting))];
+
+    /// <summary>Whether <paramref name="source"/> may send to <c>everyone</c>, see
+    /// <see cref="Entries"/>.</summary>
+    public static bool MaySendToEveryone(string source) =>
+        Entries.Any(entry => entry.ToEveryone && string.Equals(entry.Source, source, StringComparison.Ordinal));
 
     /// <summary>How a key is made, as the refusals and infra/hosted/.env.example say.</summary>
     public const string HowToMake = "printf 'ntf_%s\\n' \"$(openssl rand -hex 24)\"";
