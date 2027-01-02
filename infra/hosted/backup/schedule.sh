@@ -1,6 +1,6 @@
 # The backup service's default command: sleep until the next BACKUP_AT in TZ, run a backup, and
-# repeat. Sourced by main.sh after lib.sh, backup.sh and load_settings, never run. See "Backups"
-# in infra/hosted/README.md.
+# repeat. Sourced by main.sh after lib.sh, backup.sh, notify.sh, load_settings and notify_start,
+# never run. See "Backups" in infra/hosted/README.md.
 
 schedule() {
   local seconds sleeper=""

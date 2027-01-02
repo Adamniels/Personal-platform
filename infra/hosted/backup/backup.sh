@@ -1,6 +1,6 @@
 # One backup: every database dumped and encrypted into the volume, each file uploaded, the status
-# written, and old local copies removed. Sourced by main.sh after lib.sh and load_settings, never
-# run. See "Backups" in infra/hosted/README.md.
+# written, the owner told, and old local copies removed. Sourced by main.sh after lib.sh, notify.sh
+# and load_settings, never run. See "Backups" in infra/hosted/README.md.
 
 # write_status <attempt time> <ok|dump|encrypt|upload>: the status file, replaced in one step by
 # writing a temporary file beside it and renaming it over the old one, so a reader never sees half
@@ -36,11 +36,12 @@ write_status() {
   }
 }
 
-# attempt_failed <attempt time> <step>: records the failed attempt and ends the run, exiting 1.
-# Files already made are kept.
+# attempt_failed <attempt time> <step>: records the failed attempt, tells the owner, see notify.sh,
+# and ends the run, exiting 1. Files already made are kept.
 attempt_failed() {
   write_status "$1" "$2"
   echo "backup: failed at $2; the files of this run are kept in $BACKUP_DIR" >&2
+  notify_attempt "$1" "$2"
   exit 1
 }
 
@@ -144,5 +145,6 @@ run_backup() {
 
   write_status "$at" ok || exit 1
   echo "backup: $at, ${#made[@]} databases dumped and uploaded"
+  notify_attempt "$at" ok
   remove_old_local
 }

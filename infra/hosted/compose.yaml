@@ -322,9 +322,10 @@ services:
       BACKUP_AT: ${BACKUP_AT:-}
       TZ: ${TZ:-}
       BACKUP_KEEP_LOCAL_DAYS: ${BACKUP_KEEP_LOCAL_DAYS:-}
-      # Where the job says a backup failed, and its key there, passed empty when unset; it does not
-      # wait for the notification service. See "Sources" in notifications/README.md.
-      BACKUP_NOTIFICATIONS_URL: http://notifications:8086
+      # Where the job tells the owner a backup failed or is missing, and its key there. Without a
+      # key the address is passed empty too, and the job sends nothing; it never waits for the
+      # notification service. See "Backups" in README.md.
+      BACKUP_NOTIFICATIONS_URL: ${NOTIFICATIONS_KEY_BACKUP:+http://notifications:8086}
       BACKUP_NOTIFICATIONS_KEY: ${NOTIFICATIONS_KEY_BACKUP:-}
     volumes:
       - backups:/backups
