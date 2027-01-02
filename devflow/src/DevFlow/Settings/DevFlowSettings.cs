@@ -53,6 +53,10 @@ namespace DevFlow.Settings;
 /// what a machine's <c>hello</c> answers, which its program compares with its own version. 1 to 128
 /// letters, digits and <c>._-</c>, beginning with a letter or a digit, as a release's tag
 /// is.</param>
+/// <param name="Telling">Where Dev flow tells the owner what waits for him, from
+/// <c>DEVFLOW_NOTIFICATIONS_URL</c> and <c>DEVFLOW_NOTIFICATIONS_KEY</c>, or null without a key, when
+/// it tells nothing; see <see cref="TellingSettings"/>. It holds the key, so <see cref="ToString"/>
+/// names the address alone.</param>
 public sealed record DevFlowSettings(
     string ListenHost,
     int ListenPort,
@@ -66,7 +70,8 @@ public sealed record DevFlowSettings(
     TimeSpan? PollInterval,
     string WorkerImage,
     string LocalUrl,
-    string Release)
+    string Release,
+    TellingSettings? Telling)
 {
     public const string DefaultListenAddr = "127.0.0.1:8084";
 
@@ -129,14 +134,15 @@ public sealed record DevFlowSettings(
             Setting(read, PollSeconds, "60", ParsePollSeconds, emptyIsUnset: true),
             Setting(read, "DEVFLOW_WORKER_IMAGE", DefaultWorkerImage, ParseWorkerImage),
             Setting(read, "DEVFLOW_LOCAL_URL", DefaultLocalUrl, ParseLocalUrl),
-            Setting(read, "DEVFLOW_RELEASE", "dev", ParseRelease));
+            Setting(read, "DEVFLOW_RELEASE", "dev", ParseRelease),
+            TellingSettings.Load(read, ParseCoreUrl));
     }
 
-    /// <summary>What the record prints, without the database's password, the vault's keys or the
-    /// GitHub App's secret and key, which it holds.</summary>
+    /// <summary>What the record prints, without the database's password, the vault's keys,
+    /// the GitHub App's secret and key or the notification service's key, which it holds.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"DevFlowSettings {{ ListenHost = {ListenHost}, ListenPort = {ListenPort}, CoreUrl = {CoreUrl}, PublicOrigin = {PublicOrigin}, ExposeOpenApi = {ExposeOpenApi}, AppDatabase = {AppDatabase.Username}@{AppDatabase.Host}:{AppDatabase.Port}/{AppDatabase.Database}, CodeHost = {CodeHost}, Vault = {Vault}, GitHub = {GitHub?.ToString() ?? "none"}, PollInterval = {PollInterval?.ToString() ?? "off"}, WorkerImage = {WorkerImage}, LocalUrl = {LocalUrl}, Release = {Release} }}");
+        $"DevFlowSettings {{ ListenHost = {ListenHost}, ListenPort = {ListenPort}, CoreUrl = {CoreUrl}, PublicOrigin = {PublicOrigin}, ExposeOpenApi = {ExposeOpenApi}, AppDatabase = {AppDatabase.Username}@{AppDatabase.Host}:{AppDatabase.Port}/{AppDatabase.Database}, CodeHost = {CodeHost}, Vault = {Vault}, GitHub = {GitHub?.ToString() ?? "none"}, PollInterval = {PollInterval?.ToString() ?? "off"}, WorkerImage = {WorkerImage}, LocalUrl = {LocalUrl}, Release = {Release}, Telling = {Telling?.ToString() ?? "off"} }}");
 
     /// <summary>The setting parsed, or <paramref name="fallback"/> parsed when it is unset; with
     /// no fallback, unset is refused. With <paramref name="emptyIsUnset"/>, empty is unset too.</summary>

@@ -285,7 +285,7 @@ def test_i_turn_off_a_group(page: Page, invite_code: str, base_url: str):
     )
     devflow = told_about(page).get_by_role("region", name="Dev flow")
     expect(devflow.get_by_role("switch")).to_have_count(5)
-    expect(devflow).to_contain_text("A card or a feature stopped and waits for you.")
+    expect(devflow).to_contain_text("A project, a card or a setup stopped, or a project reached its daily budget.")
     stopped = group_switch(page, "Dev flow", "Something stopped")
     expect(stopped).to_be_checked()
     expect(group_switch(page, "Dev flow", "Decisions to look at")).not_to_be_checked()
