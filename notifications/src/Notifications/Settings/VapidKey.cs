@@ -80,6 +80,18 @@ public sealed class VapidKey
         return Parse(Convert.ToBase64String(key.ExportECPrivateKey()));
     }
 
+    /// <summary>The key as a signer, for VAPID's ES256 signature, disposed by its caller.</summary>
+    internal ECDsa Signer()
+    {
+        var point = Base64Url.DecodeFromChars(PublicKey);
+        return ECDsa.Create(new ECParameters
+        {
+            Curve = ECCurve.NamedCurves.nistP256,
+            Q = new ECPoint { X = point[1..33], Y = point[33..] },
+            D = Base64Url.DecodeFromChars(PrivateKey),
+        });
+    }
+
     /// <summary>The public half only.</summary>
     public override string ToString() => $"VapidKey {{ PublicKey = {PublicKey} }}";
 }

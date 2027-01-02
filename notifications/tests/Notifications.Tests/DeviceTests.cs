@@ -2,7 +2,10 @@ using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.Http;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Notifications.Devices;
+using Notifications.Push;
 
 // Named as the card that asked for them names them, rather than in PascalCase, so its acceptance
 // finds them by name.
@@ -88,6 +91,18 @@ public sealed class DeviceTests : IAsyncLifetime
         Assert.Equal(
             new[] { (Api.Bob, "Firefox on Linux"), (Api.Me, "Chrome on Mac") }.Order(),
             (await Api.AsAdmin<(Guid, string)>("SELECT user_id, name FROM devices")).Order());
+
+        // Nor sent to: his device is not there for this user, and nothing is sent.
+        var bobs = (await Api.AsAdmin<Guid>("SELECT id FROM devices WHERE user_id = @bob", new { bob = Api.Bob })).Single();
+        var refused = await Api.Post($"{Devices}/{bobs}/test");
+        Assert.Equal(StatusCodes.Status404NotFound, refused.Status);
+        var fake = Assert.IsType<FakePushSender>(Api.Service.Services.GetRequiredService<IPushSender>());
+        Assert.Empty(fake.Sent);
+        Assert.Equal([(DateTime?)null], await Api.AsAdmin<DateTime?>("SELECT last_sent_at FROM devices WHERE id = @bobs", new { bobs }));
+
+        // While this user's own is.
+        Assert.Equal(StatusCodes.Status200OK, (await Api.Post($"{Devices}/{mine.Id}/test")).Status);
+        Assert.Equal([browser.Endpoint], fake.Sent.Select(sent => sent.Target.Endpoint));
     }
 
     public static TheoryData<string> NoPushService() =>

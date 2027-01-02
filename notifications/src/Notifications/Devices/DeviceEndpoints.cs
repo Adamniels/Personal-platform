@@ -6,6 +6,7 @@ using Dapper;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 using Notifications.Api;
+using Notifications.Push;
 using Notifications.Settings;
 
 using Npgsql;
@@ -63,6 +64,11 @@ public static class DeviceEndpoints
                 "From the browser's push subscription. 201 with the device when it is new, 200 when the endpoint is a device already, which is then on again with the keys given. 422 for an endpoint that is no push service's or keys that are not a subscription's.",
                 StatusCodes.Status422UnprocessableEntity);
 
+        devices.MapPost("/{id:guid}/test", SendTest)
+            .UserRoute("sendTestNotification", "Send a test notification to a device",
+                "The device, with when it was sent. 404 for a device the user does not have, 409 for one that is off, or that its push service says is gone, which turns it off, and 502 when the push service did not take it, which leaves it on.",
+                StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status502BadGateway);
+
         return routes;
     }
 
@@ -118,6 +124,58 @@ public static class DeviceEndpoints
             return (await Read(transaction, row.Id, cancellationToken), row.Inserted);
         }, cancellationToken);
         return inserted ? TypedResults.Created((string?)null, device) : TypedResults.Ok(device);
+    }
+
+    /// <summary>What a test notification says: that notifications reach the device, with a press
+    /// back to the page it was sent from.</summary>
+    public static PushMessage TestMessage(DateTimeOffset now) =>
+        new(Guid.CreateVersion7(now), "A test from Platform", "Notifications reach this device.", "/notifications/settings");
+
+    private sealed record Subscription(string Endpoint, string P256dh, string Auth, DateTime? OffAt);
+
+    private static async Task<Results<Ok<Device>, ProblemHttpResult>> SendTest(
+        Guid id, HttpContext context, UserDb db, IPushSender sender, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var user = context.UserId();
+        var subscription = await db.InUserTransaction(user, transaction => transaction.Connection!.QuerySingleOrDefaultAsync<Subscription>(new CommandDefinition(
+            "SELECT endpoint AS Endpoint, p256dh AS P256dh, auth AS Auth, off_at AS OffAt FROM devices WHERE id = @id",
+            new { id }, transaction, cancellationToken: cancellationToken)), cancellationToken);
+        if (subscription is null)
+        {
+            return Problems.NotFound("the device");
+        }
+
+        if (subscription.OffAt is not null)
+        {
+            return Problems.Conflict("the device no longer receives notifications: turn it on again on that device");
+        }
+
+        // Outside a transaction: a push service may take up to the client's timeout to answer.
+        var result = await sender.Send(new PushTarget(subscription.Endpoint, subscription.P256dh, subscription.Auth), TestMessage(time.GetUtcNow()), cancellationToken);
+        if (result.Outcome == PushOutcome.Failed)
+        {
+            return Problems.BadGateway($"not sent: {result.Detail}");
+        }
+
+        var now = time.GetUtcNow();
+        var device = await db.InUserTransaction(user, async transaction =>
+        {
+            await transaction.Connection!.ExecuteAsync(new CommandDefinition(
+                result.Outcome == PushOutcome.Sent
+                    ? "UPDATE devices SET last_sent_at = @now WHERE id = @id"
+                    : "UPDATE devices SET off_at = @now WHERE id = @id AND off_at IS NULL",
+                new { id, now }, transaction, cancellationToken: cancellationToken));
+            return await transaction.Connection!.QuerySingleOrDefaultAsync<Device>(new CommandDefinition(
+                $"{Select} WHERE id = @id", new { id }, transaction, cancellationToken: cancellationToken));
+        }, cancellationToken);
+        if (device is null)
+        {
+            return Problems.NotFound("the device");
+        }
+
+        return result.Outcome == PushOutcome.Sent
+            ? TypedResults.Ok(device)
+            : Problems.Conflict("the device no longer receives notifications: its push service says it is gone, so turn it on again on that device");
     }
 
     internal static Task<Device> Read(NpgsqlTransaction transaction, Guid id, CancellationToken cancellationToken) =>
