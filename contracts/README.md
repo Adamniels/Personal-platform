@@ -210,7 +210,9 @@ change here.
   `/notifications/api/source/`: `PUT groups`, `POST notifications` and `DELETE waiting/{slot}`,
   each with `Authorization: Bearer ntf_…`. A source is written against these, whatever its
   language: the backup job and the release program, in shell, against the routes and their
-  answers, and a C# source, Dev flow first, against the schema. What each field means, its limits
+  answers, and a C# source, Dev flow first, against the schema, through a client Kiota generates
+  from it, whose `NotificationsClientTests` fail until it is regenerated after a change to the
+  source routes, see "Telling the owner" in `devflow/README.md`. What each field means, its limits
   and how `id` and `slot` behave, is "How a feature sends a notification" in
   `notifications/README.md`.
 

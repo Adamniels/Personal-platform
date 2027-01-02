@@ -14,10 +14,10 @@ notification, see "Devices" and "Sending"; and a source says its groups, sends a
 or at a time, and replaces or takes back one not yet sent, which the loop sends to each device, see
 "How a feature sends a notification"; and the owner reads what he was told in the list at
 `/notifications`, see "The list"; and he chooses which groups he is told about and removes a
-device he no longer uses, see "What you are told about" and "Devices". The first real source comes
-with the cards after this one. It is a service, not a feature: like the brain and the MCP service it is in
-`infra/services.json` and both Caddyfiles and not in `features.toml`, and its row in the menu comes
-with a later card.
+device he no longer uses, see "What you are told about" and "Devices". The first real source is
+Dev flow, see "Telling the owner" in `devflow/README.md`. It is a service, not a feature: like the
+brain and the MCP service it is in `infra/services.json` and both Caddyfiles and not in
+`features.toml`, and its row in the menu comes with a later card.
 
 ## Why C#
 
@@ -90,8 +90,8 @@ Each is `ntf_` followed by 48 lowercase hex characters, made with
 `printf 'ntf_%s\n' "$(openssl rand -hex 24)"`. The service refuses to start when one is missing or
 malformed, or when two are the same, naming the setting and never showing a key. It keeps only each
 key's SHA-256, made as it starts, and compares a presented key with every one in constant time,
-`SourceKeys` in `src/Notifications/Settings/`. Nothing reads the callers' settings yet, and neither
-caller waits for the service: each goes on when it is down.
+`SourceKeys` in `src/Notifications/Settings/`. Dev flow reads its two, see "Telling the owner" in
+`devflow/README.md`, and no caller waits for the service: each goes on when it is down.
 
 Only `backup` and `release` may send to `everyone`, and take back from everyone, since their news
 is every account's, as the backup line on Home is shown to every account; `devflow` gets `403`.
@@ -117,7 +117,7 @@ sends again later, which `id` makes safe.
 ```json
 {"name": "Dev flow", "groups": [
   {"key": "stopped", "name": "Something stopped", "description": "A card or a feature stopped and waits for you.", "on_by_default": true},
-  {"key": "decisions", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
+  {"key": "decision", "name": "Decisions to look at", "description": "A decision an agent made that you may want to change.", "on_by_default": false}
 ]}
 ```
 

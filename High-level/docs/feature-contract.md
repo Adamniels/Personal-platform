@@ -136,11 +136,18 @@ refused with 503 and nothing is kept; a refused key is 401.
 MCP service → Review, brain and Dev flow: their APIs, each a tool's call, with the agent token
 in the Authorization header and no Origin. Without an answer, or with a 5xx, that tool's answer
 names the service, and every other tool keeps working.
+
+Dev flow → notifications: PUT /notifications/api/source/groups, its five groups, as it starts,
+and POST /notifications/api/source/notifications, each thing that came to wait for the owner, with
+Dev flow's own key. Without an answer it goes on, and says the groups and sends again at its
+next look, 30 seconds later; the id makes sending again one notification.
 ```
 
-The direction has no circle: the brain calls no feature, and nothing calls the MCP service. How
-Review sends it is "What Review tells the brain" in `review/README.md`, and how the MCP service
-calls the others is "Calling the services" in `agents/README.md`.
+The direction has no circle: the brain calls no feature, the notification service calls none back,
+and nothing calls the MCP service. How
+Review sends it is "What Review tells the brain" in `review/README.md`, how the MCP service
+calls the others is "Calling the services" in `agents/README.md`, and how Dev flow tells the
+owner is "Telling the owner" in `devflow/README.md`.
 
 Nothing enforces any of this cryptographically today. The session is one cookie valid at every
 feature, so a feature backend receives a credential it could replay against any other one. Per
