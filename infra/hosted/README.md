@@ -22,7 +22,7 @@ on a page, see "Releasing from a page". CI runs
 | `review`   | `platform-hosted/review`    | 8083       | through the proxy                        |
 | `devflow`  | `platform-hosted/devflow`   | 8084       | through the proxy                        |
 | `agents`   | `platform-hosted/agents`    | 8085       | through the proxy, at `/mcp`             |
-| `notifications` | `platform-hosted/notifications` | 8086 | through the proxy, at `/notifications`, and by Dev flow and the backup job directly |
+| `notifications` | `platform-hosted/notifications` | 8086 | through the proxy, at `/notifications`, by the release program too, and by Dev flow and the backup job directly |
 | `proxy`    | `platform-hosted/proxy`     | 80         | published, `127.0.0.1:9080` by default   |
 | `backup`   | `platform-hosted/backup`    | nothing    | runs the nightly backup, see "Backups"   |
 
@@ -49,7 +49,8 @@ hosted copy never fakes it, and its `.env` holds the VAPID key it signs with,
 is given its key and the service's address as `DEVFLOW_NOTIFICATIONS_KEY` and
 `DEVFLOW_NOTIFICATIONS_URL`, and the backup job as `BACKUP_NOTIFICATIONS_KEY` and
 `BACKUP_NOTIFICATIONS_URL`, both passed empty when the key is unset; neither waits for the service,
-and each goes on when it is down. The release program reads its own key from `.env`, from a later card. Its
+and each goes on when it is down. The release program reads its own key from `.env` itself and
+reaches the service through the proxy, see "Telling the owner" under "Releasing from a page". Its
 database, `notifications`, is made by `infra/postgres/initdb/notifications.sh` at a release, as
 step 4 of "Releasing" says. See `notifications/README.md`.
 
@@ -396,7 +397,34 @@ answers again. Then it shows how the release ended, as "Releasing" above says wh
   'Releasing' in infra/hosted/README.md before releasing again.", since going back may mean
   restoring that backup. The log under "Technical details" has every `release:` line.
 
-The page does not tell anyone when a release is done; it shows it to whoever has it open.
+**Telling the owner.** The program is a source of the notification service, `release`, with its
+own key, see "How a feature sends a notification" in `notifications/README.md`, so the owner is
+told how a release he asked for ended without keeping the page open:
+
+- **What it sends.** Once the release has ended, `status` and `history` are written and the lock is
+  let go, it says its one group, "Releases", "When a release you asked for has ended", on by
+  default, under "Platform", right before the notification, since the program does not run all the
+  time. The notification goes to `everyone`, every account that has used notifications, with the
+  path `/settings/release`: "Released", "<the commit's 12 characters> is running."; "Release rolled
+  back", "<12> did not answer, so the previous release runs again. The release page says why."; or
+  "Release failed", "<12> was not released. The release page says why.". The text is fixed but for
+  the commit, never `release.sh`'s own. Its id is `<commit>-<started>`.
+- **While the platform restarts** nothing answers, so it tries at most 6 times, 10 seconds apart,
+  each at most 5 seconds, with the same id each time, which makes a try whose answer was lost one
+  notification. A refusal, a `4xx`, is not tried again. Then it gives up, and the log says so: when
+  the platform did not come up at all, no notification can be sent, and the page says how it ended.
+  Nothing here changes the release's `status`, `history` or exit, and the lock is already free, so
+  the next release never waits for it.
+- **Its key** is `NOTIFICATIONS_KEY_RELEASE` in the clone's `infra/hosted/.env`, the same the
+  service is given, read by its name alone, without sourcing the file. It reaches `curl` as a config
+  on standard input, so it is in no argument list and no log. Without it, or malformed, nothing is
+  sent, and the log says so. The service is reached through the proxy's published address,
+  `HOSTED_HTTP_BIND` from the same file, `127.0.0.1:9080` unless set, the loopback when it is every
+  interface, as `release.sh`'s health check reaches it.
+- **Not told:** a release over SSH with `release.sh`, which whoever runs it is watching, a refused
+  request, which the page answers at once, and a release during which the program itself stopped.
+  The release that brings this is run by the program as it was before it, the copy made before
+  `release.sh` checks out the new commit, so the first one told is the one after.
 
 **What a start does.** The program starts when `request` changes and every 60 seconds, and its log
 says which. Each start:
@@ -425,7 +453,8 @@ says which. Each start:
    and `status` updated at each `==>` and `release:` line. It ends `released` on exit `0` with
    `.release` naming the commit, `rolled_back` when the output said `rolled back:`, and `failed`
    otherwise, with what "Releasing" says each failure means; then a line goes in `history`, and
-   `available` is written again.
+   `available` is written again;
+6. lets go of the lock, then tells the owner how the release ended, see "Telling the owner" above.
 
 **The LaunchAgent** is `platform.release`, `~/Library/LaunchAgents/platform.release.plist`:
 `/bin/bash` running the clone's `scripts/deploy/release-agent.sh`, `WatchPaths` the folder's
@@ -451,8 +480,8 @@ bash scripts/deploy/install-release-agent.sh uninstall
 unloads and removes the LaunchAgent, and leaves the folder and the log.
 
 **Its log** is `~/Library/Logs/platform-release.log`, both outputs, a time and a line each: what
-started it, a failed fetch, a refused request, each release with how it ended. The release's own
-output is the folder's `log`.
+started it, a failed fetch, a refused request, each release with how it ended, and whether the
+owner was told. The release's own output is the folder's `log`.
 
 **What it does not protect against.** Someone who can write in `~/platform-releases/` or get into
 the core container can ask for a release of the newest `main` or the previous one, and nothing
