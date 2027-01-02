@@ -14,6 +14,11 @@ const api: NotificationsApi = {
 	sendTest: vi.fn(async () => {
 		throw new Error("not called");
 	}),
+	removeDevice: vi.fn(async () => undefined),
+	groups: vi.fn(async () => []),
+	choose: vi.fn(async () => {
+		throw new Error("not called");
+	}),
 	list: vi.fn(async () => ({ notifications: [], more: false })),
 	markShown: vi.fn(async () => undefined),
 	markOne: vi.fn(async () => {

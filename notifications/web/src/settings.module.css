@@ -84,3 +84,43 @@
 .words [role="status"]:empty {
 	display: none;
 }
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+
+/* "What you are told about", the whole width under the two cards. */
+.whole {
+	flex-basis: 100%;
+}
+
+.part + .part {
+	margin-top: var(--space-4);
+}
+
+.partName {
+	margin: 0 0 var(--space-2);
+	font-size: 15px;
+	line-height: 22px;
+	font-weight: 600;
+}
+
+.groups {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: var(--inset-gap);
+}
+
+.group {
+	padding: 4px 12px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+}
+
+.group [role="alert"] {
+	padding-bottom: var(--space-2);
+}

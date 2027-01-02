@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+using Notifications.Choices;
 using Notifications.Devices;
 using Notifications.Health;
 using Notifications.Listing;
@@ -95,6 +96,7 @@ public static class NotificationsApp
         app.MapHealth();
         app.MapDevices();
         app.MapGroups();
+        app.MapChoices();
         app.MapSourceNotifications();
         app.MapList();
         app.MapPages(webRoot);

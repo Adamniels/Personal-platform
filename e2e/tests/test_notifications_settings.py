@@ -10,7 +10,13 @@ from collections.abc import Iterator
 import pytest
 from playwright.sync_api import BrowserType, Locator, Page, expect
 
-from conftest import VIEWPORTS, capture, register_and_log_in
+from conftest import (
+    VIEWPORTS,
+    capture,
+    notify,
+    register_and_log_in,
+    say_groups,
+)
 from look import assert_nothing_scrolls_sideways
 
 
@@ -228,3 +234,166 @@ def test_an_iphone_is_shown_how_to_add_the_platform_to_the_home_screen(
     assert_nothing_scrolls_sideways(page)
     page.evaluate("document.fonts.ready.then(() => null)")
     capture(page, "notifications-add-to-home-screen")
+
+
+def listed_titles(page: Page, count: int) -> list[str]:
+    """The titles in the account's list once the service's loop has sent
+    `count` to it, newest first, as the API answers it."""
+    titles: list[str] = []
+    for _ in range(60):
+        answer = page.request.get("/notifications/api/notifications")
+        assert answer.status == 200, answer.text()
+        titles = [one["title"] for one in answer.json()["notifications"]]
+        if len(titles) >= count:
+            break
+        page.wait_for_timeout(250)
+    assert len(titles) == count, titles
+    return titles
+
+
+def told_about(page: Page) -> Locator:
+    return card(page, "What you are told about")
+
+
+def group_switch(page: Page, part: str, name: str) -> Locator:
+    return (
+        told_about(page)
+        .get_by_role("region", name=part)
+        .get_by_role("switch", name=name)
+    )
+
+
+def flip(switch: Locator, on: bool) -> None:
+    """Presses the switch, as a person does, and waits for it to be saved: it
+    is disabled while it saves, and goes back if it could not be."""
+    switch.click()
+    expect(switch).to_be_enabled()
+    if on:
+        expect(switch).to_be_checked()
+    else:
+        expect(switch).not_to_be_checked()
+
+
+def test_i_turn_off_a_group(page: Page, invite_code: str, base_url: str):
+    register_and_log_in(page, invite_code, base_url)
+    say_groups(page)
+    page.goto("/notifications/settings")
+
+    # The page, top to bottom, and Dev flow's groups in its own order.
+    expect(page.get_by_role("main").get_by_role("heading", level=2)).to_have_text(
+        ["This device", "Your devices", "What you are told about"]
+    )
+    devflow = told_about(page).get_by_role("region", name="Dev flow")
+    expect(devflow.get_by_role("switch")).to_have_count(5)
+    expect(devflow).to_contain_text("A card or a feature stopped and waits for you.")
+    stopped = group_switch(page, "Dev flow", "Something stopped")
+    expect(stopped).to_be_checked()
+    expect(group_switch(page, "Dev flow", "Decisions to look at")).not_to_be_checked()
+
+    # Off, and it stays off on the next visit.
+    flip(stopped, on=False)
+    page.reload()
+    expect(stopped).not_to_be_checked()
+
+    # One sent in it does not show in the list; one sent after it in a group
+    # that is on does, so the loop has judged both.
+    notify(page, "e2e-off-stopped", "A card stopped while off", "/devflow", "Off.")
+    notify(page, "e2e-off-ready", "A card is ready", "/devflow", "On.", group="ready")
+    assert listed_titles(page, 1) == ["A card is ready"]
+
+    # On again, the next one does.
+    flip(stopped, on=True)
+    notify(page, "e2e-on-stopped", "A card stopped while on", "/devflow", "On.")
+    assert listed_titles(page, 2) == ["A card stopped while on", "A card is ready"]
+    page.goto("/notifications")
+    main = page.get_by_role("main")
+    expect(
+        main.get_by_role("link", name=re.compile("^A card stopped while on"))
+    ).to_be_visible()
+    expect(main.get_by_text("A card stopped while off")).to_have_count(0)
+
+
+# An iPhone's subscription, turned on from the phone as it would be, with its
+# User-Agent, which names the device. The key is a real P-256 point; nothing
+# is sent, since the service fakes Web Push.
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+IPHONE_SUBSCRIPTION = {
+    "endpoint": "https://web.push.apple.com/e2e-iphone",
+    "keys": {
+        "p256dh": "BMBeGBmfcV8ICX3GwTZy4Aq-bqerjhe6wd8_ZC7z894gmt29zc7crC8tLJU-ge1xEvcxfKc2au96ZBdcLPYgXe8",
+        "auth": "BTBZMqHH6r4Tts7J_aSIgg",
+    },
+}
+
+
+def turn_on_an_iphone(page: Page, base_url: str) -> None:
+    answer = page.request.post(
+        "/notifications/api/devices",
+        data=IPHONE_SUBSCRIPTION,
+        headers={"Origin": base_url, "User-Agent": IPHONE},
+    )
+    assert answer.status == 201, answer.text()
+    assert answer.json()["name"] == "iPhone"
+
+
+def test_i_remove_a_device(push_page: Page, invite_code: str, base_url: str):
+    page = push_page
+    page.add_init_script(STAND_IN_SUBSCRIBING)
+    register_and_log_in(page, invite_code, base_url)
+    say_groups(page)
+    say_groups(page, "backup")
+    page.goto("/notifications/settings")
+    this_device = card(page, "This device")
+    this_device.get_by_role("button", name="Turn on notifications").click()
+    expect(
+        this_device.get_by_text("Notifications are on for this device")
+    ).to_be_visible()
+    turn_on_an_iphone(page, base_url)
+    page.reload()
+
+    devices = card(page, "Your devices")
+    rows = devices.get_by_role("listitem")
+    expect(rows).to_have_count(2)
+    expect(rows).to_contain_text(["Chrome on Linux", "iPhone"])
+
+    # Two features' parts, in alphabetical order, one group turned off.
+    expect(told_about(page).get_by_role("heading", level=3)).to_have_text(
+        ["Dev flow", "Platform"]
+    )
+    expect(group_switch(page, "Platform", "Backups")).to_be_checked()
+    flip(group_switch(page, "Dev flow", "Your step"), on=False)
+    assert_nothing_scrolls_sideways(page)
+    page.evaluate("document.fonts.ready.then(() => null)")
+    capture(page, "notifications-settings")
+
+    # Remove asks first; Cancel leaves it.
+    devices.get_by_role("button", name="Remove iPhone").click()
+    dialog = page.get_by_role("dialog", name="Remove iPhone?")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(2)
+
+    devices.get_by_role("button", name="Remove iPhone").click()
+    dialog.get_by_role("button", name="Remove").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("Chrome on Linux")
+    # It gets nothing more: the service no longer has it.
+    answer = page.request.get("/notifications/api/devices")
+    assert [device["name"] for device in answer.json()] == ["Chrome on Linux"]
+
+    # Removing the device he is on also ends the browser's own subscription.
+    devices.get_by_role("button", name="Remove Chrome on Linux").click()
+    dialog = page.get_by_role("dialog", name="Remove Chrome on Linux?")
+    expect(dialog).to_contain_text("Notifications end on this device too")
+    dialog.get_by_role("button", name="Remove").click()
+    expect(devices.get_by_text("No device receives notifications yet.")).to_be_visible()
+    expect(
+        this_device.get_by_role("button", name="Turn on notifications")
+    ).to_be_visible()
+    subscribed = page.evaluate(
+        "navigator.serviceWorker.getRegistration('/notifications/')"
+        ".then(r => r && r.pushManager.getSubscription()).then(s => s !== null)"
+    )
+    assert subscribed is False

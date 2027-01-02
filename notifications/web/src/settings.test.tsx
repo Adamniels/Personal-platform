@@ -6,8 +6,16 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import type { Device, NotificationsApi } from "./api";
+import {
+	afterAll,
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+import type { Device, GroupPart, NotificationsApi } from "./api";
 import type { DeviceBrowser, SubscriptionJson } from "./device";
 import { type Keep, Settings } from "./settings";
 
@@ -43,12 +51,16 @@ function fakeBrowser(overrides: Partial<DeviceBrowser> = {}): DeviceBrowser {
 		permission: () => "default",
 		subscription: async () => null,
 		subscribe: vi.fn(async () => SUBSCRIPTION),
+		unsubscribe: vi.fn(async () => undefined),
 		...overrides,
 	};
 }
 
-function fakeApi(devices: Device[] = []): NotificationsApi {
-	const list = [...devices];
+function fakeApi(
+	devices: Device[] = [],
+	parts: GroupPart[] = [],
+): NotificationsApi {
+	let list = [...devices];
 	const unused = async () => {
 		throw new Error("not called by the settings page");
 	};
@@ -68,6 +80,17 @@ function fakeApi(devices: Device[] = []): NotificationsApi {
 			if (!found) throw new Error("the device does not exist");
 			found.last_sent_at = "2027-01-02T10:04:00Z";
 			return found;
+		}),
+		removeDevice: vi.fn(async (id: string) => {
+			list = list.filter((one) => one.id !== id);
+		}),
+		groups: vi.fn(async () => parts),
+		choose: vi.fn(async (source: string, key: string, on: boolean) => {
+			const group = parts
+				.flatMap((part) => part.groups)
+				.find((one) => one.source === source && one.key === key);
+			if (!group) throw new Error("the group does not exist");
+			return { ...group, on };
 		}),
 	};
 }
@@ -242,13 +265,17 @@ describe("your devices", () => {
 			HTMLElement,
 		];
 		expect(within(mac).getByText("Nothing sent yet")).toBeTruthy();
-		// One that is off says so, and offers no test.
+		// One that is off says so, and offers no test, only its removal.
 		expect(
 			within(phone).getByText(
 				"No longer receives notifications. Turn it on again on that device.",
 			),
 		).toBeTruthy();
-		expect(within(phone).queryByRole("button")).toBeNull();
+		expect(
+			within(phone)
+				.getAllByRole("button")
+				.map((button) => button.getAttribute("aria-label")),
+		).toEqual(["Remove iPhone"]);
 
 		fireEvent.click(
 			within(mac).getByRole("button", { name: "Send a test to Chrome on Mac" }),
@@ -292,5 +319,247 @@ describe("your devices", () => {
 				.getAttribute("href"),
 		).toBe("/settings");
 		expect(document.title).toBe("Notification settings · Platform");
+	});
+});
+
+// jsdom has HTMLDialogElement but neither showModal nor close; these stand in
+// for the browser's, as design/ui's own dialog tests do.
+beforeEach(() => {
+	HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+		this.open = true;
+	};
+	HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+		if (!this.open) return;
+		this.open = false;
+		this.dispatchEvent(new Event("close"));
+	};
+});
+
+afterAll(() => {
+	Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+	Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+});
+
+const PARTS: GroupPart[] = [
+	{
+		name: "Dev flow",
+		groups: [
+			{
+				source: "devflow",
+				key: "stopped",
+				name: "Something stopped",
+				description: "A card or a feature stopped and waits for you.",
+				on: true,
+			},
+			{
+				source: "devflow",
+				key: "decisions",
+				name: "Decisions to look at",
+				description: "A decision an agent made that you may want to change.",
+				on: false,
+			},
+		],
+	},
+	{
+		name: "Platform",
+		groups: [
+			{
+				source: "backup",
+				key: "backups",
+				name: "Backups",
+				description: "The nightly backup failed or is missing.",
+				on: true,
+			},
+		],
+	},
+];
+
+function toldAbout() {
+	return screen.getByRole("article", { name: "What you are told about" });
+}
+
+describe("what you are told about", () => {
+	test("the page is This device, Your devices, then What you are told about", () => {
+		render(
+			<Settings
+				api={fakeApi([], PARTS)}
+				browser={fakeBrowser()}
+				keep={memoryKeep()}
+			/>,
+		);
+
+		expect(
+			screen
+				.getAllByRole("heading", { level: 2 })
+				.map((heading) => heading.textContent),
+		).toEqual(["This device", "Your devices", "What you are told about"]);
+	});
+
+	test("one part per source with a switch per group, its name and its description", async () => {
+		render(
+			<Settings
+				api={fakeApi([], PARTS)}
+				browser={fakeBrowser()}
+				keep={memoryKeep()}
+			/>,
+		);
+
+		const devflow = await within(toldAbout()).findByRole("region", {
+			name: "Dev flow",
+		});
+		const switches = within(devflow).getAllByRole(
+			"switch",
+		) as HTMLInputElement[];
+		expect(switches.map((one) => one.checked)).toEqual([true, false]);
+		const stopped = within(devflow).getByRole("switch", {
+			name: "Something stopped",
+		});
+		expect(stopped.getAttribute("aria-describedby")).toBeTruthy();
+		expect(
+			within(devflow).getByText(
+				"A card or a feature stopped and waits for you.",
+			),
+		).toBeTruthy();
+		expect(
+			within(toldAbout())
+				.getAllByRole("heading", { level: 3 })
+				.map((heading) => heading.textContent),
+		).toEqual(["Dev flow", "Platform"]);
+	});
+
+	test("a switch saves at once", async () => {
+		const api = fakeApi([], PARTS);
+		render(<Settings api={api} browser={fakeBrowser()} keep={memoryKeep()} />);
+
+		const decisions = (await within(toldAbout()).findByRole("switch", {
+			name: "Decisions to look at",
+		})) as HTMLInputElement;
+		fireEvent.click(decisions);
+
+		expect(api.choose).toHaveBeenCalledWith("devflow", "decisions", true);
+		await waitFor(() => expect(decisions.disabled).toBe(false));
+		expect(decisions.checked).toBe(true);
+		expect(within(toldAbout()).queryByRole("alert")).toBeNull();
+	});
+
+	test("a switch that could not be saved goes back and says so", async () => {
+		const api = fakeApi([], PARTS);
+		api.choose = vi.fn(async () => {
+			throw new Error("the notification service answered 503");
+		});
+		render(<Settings api={api} browser={fakeBrowser()} keep={memoryKeep()} />);
+
+		const stopped = (await within(toldAbout()).findByRole("switch", {
+			name: "Something stopped",
+		})) as HTMLInputElement;
+		fireEvent.click(stopped);
+
+		const alert = await within(toldAbout()).findByRole("alert");
+		expect(alert.textContent).toBe(
+			"Not turned off: the notification service answered 503",
+		);
+		expect(stopped.checked).toBe(true);
+		expect(stopped.disabled).toBe(false);
+	});
+
+	test("with nothing on offer, it says a feature shows here by itself", async () => {
+		render(
+			<Settings api={fakeApi()} browser={fakeBrowser()} keep={memoryKeep()} />,
+		);
+
+		expect(
+			await within(toldAbout()).findByText(/Nothing tells you anything yet/),
+		).toBeTruthy();
+	});
+});
+
+describe("removing a device", () => {
+	const IPHONE = device({
+		id: "0190a8f0-0000-7000-8000-000000000002",
+		name: "iPhone",
+	});
+
+	test("Remove asks in a dialog, and the device goes", async () => {
+		const api = fakeApi([device(), IPHONE]);
+		const browser = fakeBrowser();
+		render(<Settings api={api} browser={browser} keep={memoryKeep()} />);
+
+		const list = await screen.findByRole("list", { name: "Your devices" });
+		fireEvent.click(
+			within(list).getByRole("button", { name: "Remove iPhone" }),
+		);
+		const dialog = screen.getByRole("dialog", { name: "Remove iPhone?" });
+		// Cancel leaves it.
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		expect(api.removeDevice).not.toHaveBeenCalled();
+
+		fireEvent.click(
+			within(list).getByRole("button", { name: "Remove iPhone" }),
+		);
+		fireEvent.click(
+			within(screen.getByRole("dialog", { name: "Remove iPhone?" })).getByRole(
+				"button",
+				{ name: "Remove" },
+			),
+		);
+
+		await waitFor(() =>
+			expect(within(list).getAllByRole("listitem")).toHaveLength(1),
+		);
+		expect(api.removeDevice).toHaveBeenCalledWith(IPHONE.id);
+		expect(within(list).getByRole("listitem").textContent).toMatch(
+			/Chrome on Mac/,
+		);
+		// Another device: this browser's own subscription stays.
+		expect(browser.unsubscribe).not.toHaveBeenCalled();
+	});
+
+	test("removing the device he is on also ends the browser's own subscription", async () => {
+		const api = fakeApi([device()]);
+		const browser = fakeBrowser({ subscription: async () => SUBSCRIPTION });
+		const keep = memoryKeep();
+		keep.set(device().id);
+		render(<Settings api={api} browser={browser} keep={keep} />);
+
+		await within(thisDevice()).findByText(
+			/Notifications are on for this device/,
+		);
+		const list = screen.getByRole("list", { name: "Your devices" });
+		fireEvent.click(
+			within(list).getByRole("button", { name: "Remove Chrome on Mac" }),
+		);
+		const dialog = screen.getByRole("dialog", {
+			name: "Remove Chrome on Mac?",
+		});
+		expect(dialog.textContent).toMatch(/Notifications end on this device too/);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+		await screen.findByText("No device receives notifications yet.");
+		expect(browser.unsubscribe).toHaveBeenCalled();
+		expect(
+			within(thisDevice()).getByRole("button", {
+				name: "Turn on notifications",
+			}),
+		).toBeTruthy();
+	});
+
+	test("a device that could not be removed stays, and the dialog says why", async () => {
+		const api = fakeApi([IPHONE]);
+		api.removeDevice = vi.fn(async () => {
+			throw new Error("the notification service answered 503");
+		});
+		render(<Settings api={api} browser={fakeBrowser()} keep={memoryKeep()} />);
+
+		const list = await screen.findByRole("list", { name: "Your devices" });
+		fireEvent.click(
+			within(list).getByRole("button", { name: "Remove iPhone" }),
+		);
+		const dialog = screen.getByRole("dialog", { name: "Remove iPhone?" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+		expect((await within(dialog).findByRole("alert")).textContent).toBe(
+			"Not removed: the notification service answered 503",
+		);
+		expect(within(list).getAllByRole("listitem")).toHaveLength(1);
 	});
 });

@@ -28,12 +28,32 @@ export type Listed = {
 /** A page of the list, newest first, and whether older ones follow. */
 export type ListPage = { notifications: Listed[]; more: boolean };
 
+/** A group as the owner chooses it: whether he is told about it, on every device. */
+export type ChosenGroup = {
+	/** The source's own name, such as "devflow", which the choice is made under. */
+	source: string;
+	key: string;
+	name: string;
+	description: string;
+	/** His choice, or the source's default until he chooses. */
+	on: boolean;
+};
+
+/** One part of "What you are told about": every source of one display name. */
+export type GroupPart = { name: string; groups: ChosenGroup[] };
+
 /** What the page calls, so its tests stand in for the service. */
 export type NotificationsApi = {
 	devices(): Promise<Device[]>;
 	pushKey(): Promise<string>;
 	turnOn(subscription: SubscriptionJson): Promise<Device>;
 	sendTest(id: string): Promise<Device>;
+	/** Removes a device: nothing more is sent to it. */
+	removeDevice(id: string): Promise<void>;
+	/** Every group on offer, one part per display name, in alphabetical order. */
+	groups(): Promise<GroupPart[]>;
+	/** Turns a group on or off, for every device, and answers it as now shown. */
+	choose(source: string, key: string, on: boolean): Promise<ChosenGroup>;
 	/** The newest 50, or the 50 before the one with the id given. */
 	list(before?: string): Promise<ListPage>;
 	/** Marks read every one up to the newest the page showed. */
@@ -91,6 +111,16 @@ export const api: NotificationsApi = {
 		(await call<{ public_key: string }>("GET", "/push-key")).public_key,
 	turnOn: (subscription) => call<Device>("POST", "/devices", subscription),
 	sendTest: (id) => call<Device>("POST", `/devices/${id}/test`),
+	removeDevice: (id) =>
+		call<void>("DELETE", `/devices/${encodeURIComponent(id)}`),
+	groups: async () =>
+		(await call<{ sources: GroupPart[] }>("GET", "/groups")).sources,
+	choose: (source, key, on) =>
+		call<ChosenGroup>(
+			"PUT",
+			`/groups/${encodeURIComponent(source)}/${encodeURIComponent(key)}`,
+			{ on },
+		),
 	list: (before) =>
 		call<ListPage>(
 			"GET",
