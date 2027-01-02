@@ -146,6 +146,17 @@ internal sealed class Api : IAsyncDisposable
     /// <summary>Every notification's row, by source, its id and user.</summary>
     public Task<List<Row>> Rows() => AsAdmin<Row>($"{Row.Select} ORDER BY source, source_id, user_id");
 
+    /// <summary>The loop's one look, as the service's own loop makes it, waited for.</summary>
+    public Task Tick() => Service.Services.GetRequiredService<Notifications.Sending.Sender>().RunOnce(Ct);
+
+    /// <summary>What the fake push sender kept, with <c>NOTIFICATIONS_PUSH=fake</c>.</summary>
+    public IReadOnlyList<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> Pushed =>
+        ((Notifications.Push.FakePushSender)Service.Services.GetRequiredService<Notifications.Push.IPushSender>()).Sent;
+
+    /// <summary>Another door to this test's database, as a second process of the service would
+    /// hold, disposed by the caller.</summary>
+    public Task<UserDb> OpenDoor() => UserDb.Open(NotificationsSettings.Service, _database.App(), NotificationsSettings.AppDatabaseUrl, Ct);
+
     public Task<Answer> Get(string pathAndQuery) => Call("GET", pathAndQuery);
 
     public Task<Answer> Post(string path, JsonNode? body = null, string userAgent = ChromeOnMac) => Call("POST", path, body, userAgent);
@@ -243,4 +254,65 @@ internal sealed record Answer(int Status, string? ContentType, JsonNode? Body, s
 internal sealed record Row(Guid UserId, string Source, string SourceId, string GroupKey, string Title, string? Slot, string State)
 {
     public const string Select = "SELECT user_id AS UserId, source AS Source, source_id AS SourceId, group_key AS GroupKey, title AS Title, slot AS Slot, state AS State FROM notifications";
+}
+/// <summary>A push sender that answers as a test says, for each send, and keeps each, in order.</summary>
+internal sealed class ScriptedPush(Func<Notifications.Push.PushTarget, Notifications.Push.PushMessage, CancellationToken, Task<Notifications.Push.PushResult>> answer)
+    : Notifications.Push.IPushSender
+{
+    private readonly List<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> _sent = [];
+
+    public static ScriptedPush Answering(Notifications.Push.PushOutcome outcome) =>
+        new((_, _, _) => Task.FromResult(new Notifications.Push.PushResult(outcome, outcome.ToString())));
+
+    public IReadOnlyList<(Notifications.Push.PushTarget Target, Notifications.Push.PushMessage Message)> Sent
+    {
+        get
+        {
+            lock (_sent)
+            {
+                return [.. _sent];
+            }
+        }
+    }
+
+    public Task<Notifications.Push.PushResult> Send(Notifications.Push.PushTarget target, Notifications.Push.PushMessage message, CancellationToken cancellationToken)
+    {
+        lock (_sent)
+        {
+            _sent.Add((target, message));
+        }
+
+        return answer(target, message, cancellationToken);
+    }
+}
+
+/// <summary>A logger that keeps each entry, for a test that says what was logged.</summary>
+internal sealed class ListLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+{
+    private readonly List<string> _entries = [];
+
+    public IReadOnlyList<string> Entries
+    {
+        get
+        {
+            lock (_entries)
+            {
+                return [.. _entries];
+            }
+        }
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        ArgumentNullException.ThrowIfNull(formatter);
+        lock (_entries)
+        {
+            _entries.Add(exception is null ? formatter(state, exception) : $"{formatter(state, exception)}: {exception}");
+        }
+    }
 }

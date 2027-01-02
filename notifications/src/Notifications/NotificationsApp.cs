@@ -61,6 +61,9 @@ public static class NotificationsApp
         builder.Services.AddSingleton(database);
         builder.Services.AddSingleton(settings.Sources);
         builder.Services.AddSingleton<SendSignal>();
+        // The loop that sends what is due, see "Sending" in notifications/README.md.
+        builder.Services.AddSingleton<Sender>();
+        builder.Services.AddHostedService<SendLoop>();
         // The key a browser subscribes with and Web Push is signed with; with fake push and none
         // set, one made for this process, see "How it pushes" in notifications/README.md.
         builder.Services.AddSingleton(settings.Vapid ?? VapidKey.Generate());
