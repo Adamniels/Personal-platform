@@ -16,8 +16,9 @@ namespace Notifications.Pages;
 /// </summary>
 public static partial class PageEndpoints
 {
-    /// <summary>The addresses of the application. Anything else under /notifications is 404.</summary>
-    public static readonly IReadOnlyList<string> Addresses = ["/notifications", "/notifications/settings"];
+    /// <summary>The addresses of the application, the page that opens one notification among
+    /// them, as a route pattern. Anything else under /notifications is 404.</summary>
+    public static readonly IReadOnlyList<string> Addresses = ["/notifications", "/notifications/settings", "/notifications/open/{id}"];
 
     /// <summary>The service worker's address, sw.js in the build. Its scope is the folder it is
     /// in, /notifications/, so it is served from there, see "The service worker" in

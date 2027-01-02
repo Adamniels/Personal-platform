@@ -563,3 +563,51 @@ def open_settings(page: Page, base_url: str) -> None:
     ).click()
     expect(page).to_have_url(f"{base_url}/settings")
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()
+
+
+def notifications_key() -> str:
+    """Dev flow's key to the notification service, for a test that sends as
+    Dev flow does: E2E_NOTIFICATIONS_KEY when set, and otherwise
+    NOTIFICATIONS_KEY_DEVFLOW in infra/.env, which the dev stack, CI and Dev
+    flow's check start the service with."""
+    configured = os.environ.get("E2E_NOTIFICATIONS_KEY", "")
+    if configured.strip():
+        return configured.strip()
+    env = REPOSITORY / "infra/.env"
+    for line in env.read_text().splitlines() if env.exists() else []:
+        if line.startswith("NOTIFICATIONS_KEY_DEVFLOW="):
+            return line.split("=", 1)[1].strip()
+    raise AssertionError(
+        "no key for Dev flow's notifications: set E2E_NOTIFICATIONS_KEY, or "
+        "NOTIFICATIONS_KEY_DEVFLOW in infra/.env"
+    )
+
+
+def notify(
+    page: Page, id: str, title: str, path: str, body: str, group: str = "stopped"
+) -> None:
+    """Sends a notification to the account the page is logged in as, with Dev
+    flow's key, as Dev flow sends one, now, after saying Dev flow's groups,
+    the same ones demo/seed says. The service's loop sends it at once; a test
+    waits for it in the list."""
+    headers = {"Authorization": f"Bearer {notifications_key()}"}
+    groups = json.loads((REPOSITORY / "demo/data/notifications.json").read_text())
+    said = page.request.put(
+        "/notifications/api/source/groups", data=groups["source"], headers=headers
+    )
+    assert said.status == 204, (
+        f"saying the groups answered {said.status}: {said.text()}"
+    )
+    sent = page.request.post(
+        "/notifications/api/source/notifications",
+        data={
+            "id": id,
+            "group": group,
+            "to": account_in_access_cookie(page),
+            "title": title,
+            "body": body,
+            "path": path,
+        },
+        headers=headers,
+    )
+    assert sent.status == 202, f"sending answered {sent.status}: {sent.text()}"

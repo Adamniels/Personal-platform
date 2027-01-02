@@ -246,7 +246,8 @@ wait_healthy() {
 # it runs. Invite codes and reset tokens are made in the core's container, through E2E_CORE_COMMAND,
 # and the backup status file is read and replaced in the backup's container, through
 # E2E_BACKUP_STATUS_READ and E2E_BACKUP_STATUS_WRITE, and the release page's files are written in
-# the core's releases folder, this run's own, through E2E_RELEASES_DIR, see e2e/README.md.
+# the core's releases folder, this run's own, through E2E_RELEASES_DIR; a test that sends a notification
+# as Dev flow does is given Dev flow's key as E2E_NOTIFICATIONS_KEY, see e2e/README.md.
 # It installs nothing: uv and Chromium must be there, as the dev gate expects them, and a missing
 # one is written to suite.reason. A test marked dev_stack_only is left out, and with HOSTED_SUITE
 # short every file but those short_suite names.
@@ -277,6 +278,7 @@ with sync_playwright() as p:
       E2E_BACKUP_STATUS_READ="$exec backup cat /status/backup.json" \
       E2E_BACKUP_STATUS_WRITE="$exec backup sh -c 'cat > /status/backup.json.tmp && mv /status/backup.json.tmp /status/backup.json'" \
       E2E_RELEASES_DIR="$tmp/releases" \
+      E2E_NOTIFICATIONS_KEY="$(grep "^NOTIFICATIONS_KEY_DEVFLOW=" "$env_file" | cut -d= -f2-)" \
       UV_LOCKED=1 uv run pytest --base-url "$origin" -m "not dev_stack_only" $selection); then
     echo "uv run pytest exited non zero, its output is above" > "$tmp/suite.reason"
     return 1

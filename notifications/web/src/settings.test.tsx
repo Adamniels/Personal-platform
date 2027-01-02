@@ -47,12 +47,15 @@ function fakeBrowser(overrides: Partial<DeviceBrowser> = {}): DeviceBrowser {
 	};
 }
 
-function fakeApi(
-	devices: Device[] = [],
-): NotificationsApi & { list: Device[] } {
+function fakeApi(devices: Device[] = []): NotificationsApi {
 	const list = [...devices];
+	const unused = async () => {
+		throw new Error("not called by the settings page");
+	};
 	return {
-		list,
+		list: unused,
+		markShown: unused,
+		markOne: unused,
 		devices: vi.fn(async () => [...list]),
 		pushKey: vi.fn(async () => "BPUHZGxywAmS6t1"),
 		turnOn: vi.fn(async () => {

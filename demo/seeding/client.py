@@ -170,7 +170,8 @@ class Session:
 
 @dataclass
 class Key:
-    """A machine or a worker of Dev flow's, calling with its key."""
+    """A machine or a worker of Dev flow's, or a source of the notification
+    service's, calling with its key."""
 
     url: str
     key: str
@@ -178,15 +179,25 @@ class Key:
     def post(
         self, path: str, data: Any, expect: tuple[int, ...] = (200, 201, 204)
     ) -> Any:
+        return self.request("POST", path, data, expect)
+
+    def put(
+        self, path: str, data: Any, expect: tuple[int, ...] = (200, 201, 204)
+    ) -> Any:
+        return self.request("PUT", path, data, expect)
+
+    def request(
+        self, method: str, path: str, data: Any, expect: tuple[int, ...]
+    ) -> Any:
         answer = send(
             self.url,
-            "POST",
+            method,
             path,
             data=data,
             headers={"Authorization": f"Bearer {self.key}"} if self.key else {},
         )
         if answer.status not in expect:
             raise Refused(
-                "POST", path, answer.status, answer.body.decode(errors="replace")
+                method, path, answer.status, answer.body.decode(errors="replace")
             )
         return answer.json()

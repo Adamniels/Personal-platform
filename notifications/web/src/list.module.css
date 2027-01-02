@@ -1,0 +1,142 @@
+/* The list of notifications: each day's heading over a card of its rows, the
+   days --space-4 apart, section 2 of design/DESIGN.md; each row an inset list
+   row, section 4, that is the link to what it is about. */
+.days {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+	min-width: 0;
+}
+
+.day {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	min-width: 0;
+}
+
+/* In capitals, hard rule 12, set here as well as by page.css's rule for an
+   h2, so it does not depend on the element. */
+.heading {
+	margin: 0;
+	font-family: var(--font-heading);
+	font-size: var(--text-h2-size);
+	line-height: var(--text-h2-line);
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+/* The day's card, "Card" in section 4, holding its rows. */
+.rows {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--inset-gap);
+	min-width: 0;
+	margin: 0;
+	padding: var(--card-pad);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	list-style: none;
+}
+
+/* A row: the title, the text and the meta line, and New on the right while
+   it is new. The whole row is the link. */
+.row {
+	box-sizing: border-box;
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+	min-height: var(--row-h);
+	padding: 8px 12px;
+	border-radius: var(--radius-md);
+	background: var(--surface-2);
+	color: var(--text);
+	text-decoration: none;
+}
+
+.row:hover {
+	background: var(--surface-3);
+}
+
+.row:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}
+
+.what {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+/* Weight 500, and heavier while it is new. A title is plain text a source
+   wrote, so a long word wraps rather than widening the page (hard rule 13). */
+.title {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.row[data-new="true"] .title {
+	font-weight: 700;
+}
+
+.body {
+	color: var(--text-2);
+	overflow-wrap: anywhere;
+}
+
+/* The source, the group and the time, hard rule 8: the mono font. */
+.meta {
+	color: var(--text-2);
+	font-family: var(--font-mono);
+	font-size: var(--text-mono-size);
+	line-height: var(--text-mono-line);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.new {
+	flex: none;
+}
+
+.more {
+	display: flex;
+	justify-content: center;
+}
+
+.error {
+	margin: 0;
+	color: var(--danger);
+	font-weight: 500;
+}
+
+/* A secondary that is a link, as Dev flow's is: the secondary button's look,
+   "Button" in section 4, on an anchor, since it opens another page. */
+.secondary {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: var(--control-h);
+	padding: 0 18px;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-full);
+	color: var(--text);
+	font-size: var(--text-body-size);
+	line-height: var(--text-body-line);
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.secondary:hover {
+	background: var(--surface-2);
+}
+
+.secondary:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: var(--focus-offset);
+}

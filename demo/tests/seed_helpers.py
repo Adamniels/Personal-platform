@@ -49,6 +49,24 @@ def register(base_url: str) -> str:
     return email
 
 
+def notifications_key() -> str:
+    """Dev flow's key to the notification service, which .devflow/start.sh
+    gives the seed as DEMO_NOTIFICATIONS_KEY: E2E_NOTIFICATIONS_KEY when set,
+    and otherwise NOTIFICATIONS_KEY_DEVFLOW in infra/.env, which the dev
+    stack, CI and Dev flow's check all start the service with."""
+    configured = os.environ.get("E2E_NOTIFICATIONS_KEY", "")
+    if configured.strip():
+        return configured.strip()
+    env = REPOSITORY / "infra/.env"
+    for line in env.read_text().splitlines() if env.exists() else []:
+        if line.startswith("NOTIFICATIONS_KEY_DEVFLOW="):
+            return line.split("=", 1)[1].strip()
+    raise AssertionError(
+        "no key for Dev flow's notifications: set E2E_NOTIFICATIONS_KEY, or "
+        "NOTIFICATIONS_KEY_DEVFLOW in infra/.env"
+    )
+
+
 def run_seed(
     base_url: str, email: str, devflow: str | None = "1", url: str | None = None
 ) -> subprocess.CompletedProcess:
@@ -65,6 +83,7 @@ def run_seed(
         DEMO_ORIGIN=base_url,
         DEMO_USER=email,
         DEMO_PASSWORD=PASSWORD,
+        DEMO_NOTIFICATIONS_KEY=notifications_key(),
         DEMO_KEEP_ALIVE_LOG=os.path.join(
             os.environ.get("TMPDIR", "/tmp"), f"demo-keep-alive-{uuid.uuid4()}.log"
         ),

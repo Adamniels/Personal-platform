@@ -11,12 +11,35 @@ export type Device = {
 	off_at: string | null;
 };
 
+/** A notification in the owner's list: one sent to him in the last 30 days. */
+export type Listed = {
+	id: string;
+	title: string;
+	body: string;
+	/** Where a press leads, a path on the platform. */
+	path: string;
+	source_name: string;
+	group_name: string;
+	sent_at: string;
+	/** Null while it is new. */
+	read_at: string | null;
+};
+
+/** A page of the list, newest first, and whether older ones follow. */
+export type ListPage = { notifications: Listed[]; more: boolean };
+
 /** What the page calls, so its tests stand in for the service. */
 export type NotificationsApi = {
 	devices(): Promise<Device[]>;
 	pushKey(): Promise<string>;
 	turnOn(subscription: SubscriptionJson): Promise<Device>;
 	sendTest(id: string): Promise<Device>;
+	/** The newest 50, or the 50 before the one with the id given. */
+	list(before?: string): Promise<ListPage>;
+	/** Marks read every one up to the newest the page showed. */
+	markShown(upTo: string): Promise<void>;
+	/** Marks one read, as opening it does, and answers it. */
+	markOne(id: string): Promise<Listed>;
 };
 
 /** A refusal, with the problem document's detail when it has one. */
@@ -33,16 +56,18 @@ async function call<T>(
 	method: string,
 	path: string,
 	body?: unknown,
+	keepalive = false,
 ): Promise<T> {
 	const response = await fetch(`/notifications/api${path}`, {
 		method,
+		keepalive,
 		headers: body === undefined ? {} : { "Content-Type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
 	if (response.status === 401) {
 		// The session ended: the core's refresh brings the owner back here.
 		window.location.assign(
-			`/auth/refresh?return_to=${encodeURIComponent(window.location.pathname)}`,
+			`/auth/refresh?return_to=${encodeURIComponent(window.location.pathname + window.location.search)}`,
 		);
 		throw new ApiError(401, "Your session ended.");
 	}
@@ -56,6 +81,7 @@ async function call<T>(
 				`The notification service answered ${response.status}.`,
 		);
 	}
+	if (response.status === 204) return undefined as T;
 	return (await response.json()) as T;
 }
 
@@ -65,4 +91,16 @@ export const api: NotificationsApi = {
 		(await call<{ public_key: string }>("GET", "/push-key")).public_key,
 	turnOn: (subscription) => call<Device>("POST", "/devices", subscription),
 	sendTest: (id) => call<Device>("POST", `/devices/${id}/test`),
+	list: (before) =>
+		call<ListPage>(
+			"GET",
+			before === undefined
+				? "/notifications"
+				: `/notifications?before=${encodeURIComponent(before)}`,
+		),
+	// Kept alive, so a press on a row that leaves the page as it is sent does not end it.
+	markShown: (upTo) =>
+		call<void>("POST", "/notifications/read", { up_to: upTo }, true),
+	markOne: (id) =>
+		call<Listed>("POST", `/notifications/${encodeURIComponent(id)}/read`),
 };

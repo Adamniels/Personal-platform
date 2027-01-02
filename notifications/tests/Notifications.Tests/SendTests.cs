@@ -56,7 +56,11 @@ public sealed partial class SendTests : IAsyncLifetime
         var row = Assert.Single(await Api.Rows());
         Assert.Equal(("devflow", "card-1", "Card card-1 stopped", "sent"), (row.Source, row.SourceId, row.Title, row.State));
         var pushed = Assert.Single(Api.Pushed);
-        Assert.Equal(("Card card-1 stopped", "Its check failed twice.", "/devflow/cards/1"), (pushed.Message.Title, pushed.Message.Body, pushed.Message.Path));
+        // A press opens the page that marks it read and goes on to its path, see "The list" in
+        // notifications/README.md.
+        Assert.Equal(
+            ("Card card-1 stopped", "Its check failed twice.", $"/notifications/open/{pushed.Message.Id}?path=%2Fdevflow%2Fcards%2F1"),
+            (pushed.Message.Title, pushed.Message.Body, pushed.Message.Path));
         Assert.Equal(browser.Endpoint, pushed.Target.Endpoint);
     }
 

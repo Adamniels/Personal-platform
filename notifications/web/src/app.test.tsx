@@ -1,11 +1,28 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import type { NotificationsApi } from "./api";
 import { App } from "./app";
 
 afterEach(cleanup);
 
+const api: NotificationsApi = {
+	devices: vi.fn(async () => []),
+	pushKey: vi.fn(async () => ""),
+	turnOn: vi.fn(async () => {
+		throw new Error("not called");
+	}),
+	sendTest: vi.fn(async () => {
+		throw new Error("not called");
+	}),
+	list: vi.fn(async () => ({ notifications: [], more: false })),
+	markShown: vi.fn(async () => undefined),
+	markOne: vi.fn(async () => {
+		throw new Error("not called");
+	}),
+};
+
 test("the page's one title is Notifications, and it names the page", () => {
-	render(<App />);
+	render(<App path="/notifications" api={api} />);
 
 	const titles = screen.getAllByRole("heading", { level: 1 });
 	expect(titles).toHaveLength(1);

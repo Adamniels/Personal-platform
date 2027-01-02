@@ -229,6 +229,13 @@ CI's `e2e` job one under the runner's temporary folder, and `infra/hosted/check.
 mounts into the hosted core as `/releases`. A run by hand against a stack started otherwise
 exports both before starting the core. See "The release page" in `Core/docs/core-architecture.md`.
 
+A test of the list of notifications sends one as Dev flow does, with `notify(page, id, title, path,
+body, group)` from `conftest.py`: it says Dev flow's groups, the ones `demo/data/notifications.json`
+holds, and sends to the account the page is logged in as, with Dev flow's key to the notification
+service. The key is `E2E_NOTIFICATIONS_KEY` when set, as `infra/hosted/check.sh` sets it from its
+env file, and otherwise `NOTIFICATIONS_KEY_DEVFLOW` in `infra/.env`, which the dev stack, CI and Dev
+flow's check start the service with. See "The list" in `notifications/README.md`.
+
 ## Against the hosted copy
 
 `bash infra/hosted/check.sh`, from the repository root, starts a throwaway hosted copy, runs one
